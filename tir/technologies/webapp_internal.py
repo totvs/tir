@@ -447,7 +447,7 @@ class WebappInternal(Base):
         while time.time() < endtime and not program_screen:
             start_program_term = '#selectStartProg'
             program_screen = self.web_scrap(term=start_program_term, scrap_type=enum.ScrapType.CSS_SELECTOR,
-                                    main_container=self.containers_selectors["AllContainers"],
+                                    main_container='body',
                                     check_help=False, check_error=False)
 
 
@@ -562,7 +562,8 @@ class WebappInternal(Base):
             admin credentials) instead of the default user/password. - **Default:** False
         :type admin_user: bool
 
-        :raises ValueError: If the user input element is not found/filled within the
+        :raises ValueError: If the login screen is not found after the waits and reloads,
+            if the user input element is not found/filled within the
             timeout, or if a non-empty password is configured but its input element
             is not found/filled within the timeout.
 
@@ -592,15 +593,24 @@ class WebappInternal(Base):
 
         if self.config.poui_login:
             self.twebview_context = True
-            if not self.wait_element_timeout(term=".po-page-login-info-field .po-input",
-                                             scrap_type=enum.ScrapType.CSS_SELECTOR, timeout=self.config.time_out * 3,
-                                             main_container='body', twebview=True):
-                self.reload_user_screen()
 
-        elif not self.wait_element_timeout(term=get_user,
-                                           scrap_type=enum.ScrapType.CSS_SELECTOR, timeout=self.config.time_out * 3,
-                                           main_container='body'):
+        # Wait for the login screen with decreasing timeouts, reloading after each miss.
+        # A last short check after the final reload decides whether the screen is really missing.
+        login_screen_found = False
+        for login_timeout in (self.config.time_out, self.config.time_out / 2, self.config.time_out / 4):
+            if self.wait_user_screen(login_timeout):
+                login_screen_found = True
+                break
             self.reload_user_screen()
+
+        if not login_screen_found:
+            login_screen_found = self.wait_user_screen(1)
+
+        if not login_screen_found:
+            self.restart_counter += 1
+            message = "Couldn't find the login screen."
+            self.log_error(message)
+            raise ValueError(message)
 
         self.set_multilanguage()
 
@@ -757,6 +767,9 @@ class WebappInternal(Base):
         [Internal]
 
         Refresh the page - retry load user_screen
+
+        This method only reloads the page. Waiting for the login screen after
+        the reload is the caller's responsibility.
         """
 
         logger().debug('Reloading user screen')
@@ -770,10 +783,6 @@ class WebappInternal(Base):
 
         if not self.config.skip_environment and not self.config.coverage:
             self.program_screen(self.config.initial_program, environment=server_environment, poui=self.config.poui_login)
-
-        self.wait_element_timeout(term="[name='cGetUser'], .po-page-login-info-field .po-input",
-         scrap_type=enum.ScrapType.CSS_SELECTOR, timeout = self.config.time_out , main_container='body',
-         twebview = True if self.config.poui_login else False)
 
 
     def close_ballon_last_login(self):
@@ -1106,18 +1115,24 @@ class WebappInternal(Base):
         [Internal]
 
         Fills the branch field on the environment screen with the value configured in config.json.
-        Retries until the value matches or the timeout is reached.
+        Retries until the value matches or the timeout is reached. When the branch field is not
+        found, it keeps looking until the timeout (config.time_out / 2) and then returns without
+        filling it, without raising an exception and without calling log_error.
 
         :param shadow_root: Indicates whether to use shadow root selectors. - **Default:** None
         :type shadow_root: bool
         :param container: CSS selector of the container element. - **Default:** None
         :type container: str
+        :return: None. The method returns after the branch is filled or the timeout is reached.
+        :rtype: None
         """
 
         click_type = 1
         branch_value = ''
         endtime = time.time() + self.config.time_out / 2
         while (time.time() < endtime and (branch_value.strip() != self.config.branch.strip())):
+            # Reset on every pass so an element found in a previous pass is never reused.
+            branch_element = None
 
             if self.config.poui_login:
                 branch_elements = self.web_scrap(term=self.language.branch, main_container='body',
@@ -1125,8 +1140,8 @@ class WebappInternal(Base):
 
                 if branch_elements:
                     branch_element = next(iter(branch_elements))
-                    branch_element = branch_element.find_parent('pro-branch-lookup')
-                    branch_element = next(iter(branch_element.select('input')), None)
+                    branch_parent = branch_element.find_parent('pro-branch-lookup')
+                    branch_element = next(iter(branch_parent.select('input')), None) if branch_parent is not None else None
             else:
                 if self.webapp_shadowroot(shadow_root=shadow_root):
                     branch_elements = self.web_scrap(term="[name='cFil'], [name='__cFil']",
@@ -1165,6 +1180,8 @@ class WebappInternal(Base):
                 click_type += 1
                 if click_type > 3:
                     click_type = 1
+            else:
+                time.sleep(1)
 
     def filling_environment(self, shadow_root=None, container=None):
         """
@@ -1653,11 +1670,14 @@ class WebappInternal(Base):
             optional_term=title_term, main_container="body", check_error = False, check_help = False)
 
 
-    def close_news_screen(self):
+    def close_news_screen(self, check_error=True):
         """
         [Internal]
 
         Closes the news do programa screen.
+
+        :param check_error: If False, a failure to click the close button does not fail the test. - **Default:** True
+        :type check_error: bool
 
         Usage:
 
@@ -1672,7 +1692,8 @@ class WebappInternal(Base):
         soup = self.get_current_DOM()
         modals = self.zindex_sort(soup.select(".tmodaldialog, wa-dialog"), True)
         if modals and self.check_news_screen():
-            self.SetButton(self.language.close)
+            logger().info('News screen found, clicking on close button...')
+            self.SetButton(self.language.close, check_error=check_error)
 
     def close_news_screen_after_routine(self):
         """
@@ -3749,9 +3770,9 @@ class WebappInternal(Base):
         :param name_attr: Boolean if search by Name attribute must be forced. - **Default:** False
         :type name_attr: bool
         :param input_field: False if the desired field is not an input type
-        :type bool
+        :type input_field: bool
         :param direction: Desired direction to search for the element, currently accepts right and down
-        :type str
+        :type direction: str
         :param grid_memo_field: Boolean if this is a memo grid field. - **Default:** False
         :type grid_memo_field: bool
 
@@ -3942,7 +3963,6 @@ class WebappInternal(Base):
             if not self.config.skip_environment and not self.config.coverage:
                 self.program_screen(self.config.initial_program, environment=server_environment)
 
-            self.wait_user_screen()
             if 'POUILogin' in self.config.json_data and self.config.json_data['POUILogin'] == True:
                 self.config.poui_login = True
 
@@ -3977,19 +3997,42 @@ class WebappInternal(Base):
                     emit('route.set_program', self.config.routine)
                     self.config._program_set_by_restart = True
 
-    def wait_user_screen(self):
+    def wait_user_screen(self, timeout=None):
+        """
+        [Internal]
+
+        Waits for the login screen (user input field) to be displayed.
+
+        The screen type (POUI or default) is decided by the config attribute
+        ``poui_login``, the same criterion used by the login filling.
+
+        :param timeout: Maximum time in seconds to wait for the login screen. **Default:** ``None`` (uses ``self.config.time_out``).
+        :type timeout: float
+
+        :return: True if the login screen was found before the timeout, False otherwise.
+        :rtype: bool
+
+        Usage:
+
+        >>> # Calling the method:
+        >>> found = self.wait_user_screen(timeout=45.0)
+        """
 
         term = "[name=cGetUser], [name=cUser]" if self.webapp_shadowroot() else "[name='cGetUser'] > input, [name=cUser]"
         element = None
-        endtime = time.time() + self.config.time_out
+        if timeout is None:
+            timeout = self.config.time_out
+        endtime = time.time() + timeout
         while time.time() < endtime and not element:
 
-            if 'POUILogin' in self.config.json_data and self.config.json_data['POUILogin'] == True:
+            if self.config.poui_login:
                 soup = self.get_current_DOM(twebview=True)
                 element = next(iter(soup.select(".po-page-login-info-field .po-input")), None)
             else:
                 soup = self.get_current_DOM()
                 element = next(iter(soup.select(term)), None)
+
+        return element is not None
 
     def driver_refresh(self):
         """
@@ -12477,7 +12520,7 @@ class WebappInternal(Base):
         [Internal]
         Captures the innerHTML content of shadow roots from specific elements (wa-tab-page).
         Returns a list of innerHTML strings for comparison.
-        Cleans special characters like \n, \t, \r and multiple spaces in Python.
+        Cleans special characters (line breaks, tabs, carriage returns) and multiple spaces in Python.
         """
         try:
             shadow_contents = []
@@ -12604,12 +12647,13 @@ class WebappInternal(Base):
 
         :param base_file: Base file that reflects the expected. If doesn't exist make a copy of auto and then rename to base
         :param current_file: Current file recently impressed, this file is use to generate file_auto automatically.
+        :return: None
+
         >>> # File example:
         >>> # acda080rbase.##r
         >>> # acda080rauto.##r
         >>> # Calling the method:
         >>> self.oHelper.ReportComparison(base_file="acda080rbase.##r", current_file="acda080rauto.##r")
-        :return:
         """
 
         message = ""
@@ -12678,13 +12722,13 @@ class WebappInternal(Base):
 
         if not file_extension == '.xml':
 
-            emissao = re.search(r'('+self.language.issued+': )(?:(\d{2}-\d{2}-\d{4}))', line)
+            emissao = re.search(r'('+self.language.issued+r': )(?:(\d{2}-\d{2}-\d{4}))', line)
 
-            dtref = re.search(r'('+self.language.ref_dt+': )(?:(\d{2}-\d{2}-\d{4}))', line)
+            dtref = re.search(r'('+self.language.ref_dt+r': )(?:(\d{2}-\d{2}-\d{4}))', line)
 
-            hora = re.search(r'('+self.language.time+'\.\.\.: )(?:(\d{2}:\d{2}:\d{2}))', line)
+            hora = re.search(r'('+self.language.time+r'\.\.\.: )(?:(\d{2}:\d{2}:\d{2}))', line)
 
-            hora_termino = re.search(r'('+self.language.end_time+': )(?:(\d{2}:\d{2}:\d{2}))', line)
+            hora_termino = re.search(r'('+self.language.end_time+r': )(?:(\d{2}:\d{2}:\d{2}))', line)
 
             slash = re.search(r'(/)', line)
 
