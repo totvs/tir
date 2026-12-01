@@ -562,7 +562,8 @@ class WebappInternal(Base):
             admin credentials) instead of the default user/password. - **Default:** False
         :type admin_user: bool
 
-        :raises ValueError: If the user input element is not found/filled within the
+        :raises ValueError: If the login screen is not found after the waits and reloads,
+            if the user input element is not found/filled within the
             timeout, or if a non-empty password is configured but its input element
             is not found/filled within the timeout.
 
@@ -592,15 +593,24 @@ class WebappInternal(Base):
 
         if self.config.poui_login:
             self.twebview_context = True
-            if not self.wait_element_timeout(term=".po-page-login-info-field .po-input",
-                                             scrap_type=enum.ScrapType.CSS_SELECTOR, timeout=self.config.time_out * 3,
-                                             main_container='body', twebview=True):
-                self.reload_user_screen()
 
-        elif not self.wait_element_timeout(term=get_user,
-                                           scrap_type=enum.ScrapType.CSS_SELECTOR, timeout=self.config.time_out * 3,
-                                           main_container='body'):
+        # Wait for the login screen with decreasing timeouts, reloading after each miss.
+        # A last short check after the final reload decides whether the screen is really missing.
+        login_screen_found = False
+        for login_timeout in (self.config.time_out, self.config.time_out / 2, self.config.time_out / 4):
+            if self.wait_user_screen(login_timeout):
+                login_screen_found = True
+                break
             self.reload_user_screen()
+
+        if not login_screen_found:
+            login_screen_found = self.wait_user_screen(1)
+
+        if not login_screen_found:
+            self.restart_counter += 1
+            message = "Couldn't find the login screen."
+            self.log_error(message)
+            raise ValueError(message)
 
         self.set_multilanguage()
 
@@ -757,6 +767,9 @@ class WebappInternal(Base):
         [Internal]
 
         Refresh the page - retry load user_screen
+
+        This method only reloads the page. Waiting for the login screen after
+        the reload is the caller's responsibility.
         """
 
         logger().debug('Reloading user screen')
@@ -770,10 +783,6 @@ class WebappInternal(Base):
 
         if not self.config.skip_environment and not self.config.coverage:
             self.program_screen(self.config.initial_program, environment=server_environment, poui=self.config.poui_login)
-
-        self.wait_element_timeout(term="[name='cGetUser'], .po-page-login-info-field .po-input",
-         scrap_type=enum.ScrapType.CSS_SELECTOR, timeout = self.config.time_out , main_container='body',
-         twebview = True if self.config.poui_login else False)
 
 
     def close_ballon_last_login(self):
@@ -3950,7 +3959,6 @@ class WebappInternal(Base):
             if not self.config.skip_environment and not self.config.coverage:
                 self.program_screen(self.config.initial_program, environment=server_environment)
 
-            self.wait_user_screen()
             if 'POUILogin' in self.config.json_data and self.config.json_data['POUILogin'] == True:
                 self.config.poui_login = True
 
@@ -3985,19 +3993,42 @@ class WebappInternal(Base):
                     emit('route.set_program', self.config.routine)
                     self.config._program_set_by_restart = True
 
-    def wait_user_screen(self):
+    def wait_user_screen(self, timeout=None):
+        """
+        [Internal]
+
+        Waits for the login screen (user input field) to be displayed.
+
+        The screen type (POUI or default) is decided by the config attribute
+        ``poui_login``, the same criterion used by the login filling.
+
+        :param timeout: Maximum time in seconds to wait for the login screen. **Default:** ``None`` (uses ``self.config.time_out``).
+        :type timeout: float
+
+        :return: True if the login screen was found before the timeout, False otherwise.
+        :rtype: bool
+
+        Usage:
+
+        >>> # Calling the method:
+        >>> found = self.wait_user_screen(timeout=45.0)
+        """
 
         term = "[name=cGetUser], [name=cUser]" if self.webapp_shadowroot() else "[name='cGetUser'] > input, [name=cUser]"
         element = None
-        endtime = time.time() + self.config.time_out
+        if timeout is None:
+            timeout = self.config.time_out
+        endtime = time.time() + timeout
         while time.time() < endtime and not element:
 
-            if 'POUILogin' in self.config.json_data and self.config.json_data['POUILogin'] == True:
+            if self.config.poui_login:
                 soup = self.get_current_DOM(twebview=True)
                 element = next(iter(soup.select(".po-page-login-info-field .po-input")), None)
             else:
                 soup = self.get_current_DOM()
                 element = next(iter(soup.select(term)), None)
+
+        return element is not None
 
     def driver_refresh(self):
         """
