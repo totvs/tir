@@ -1,5 +1,5 @@
 import os
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Union
 
 from tir.technologies.webapp_internal import WebappInternal
 from tir.technologies.apw_internal import ApwInternal
@@ -2459,6 +2459,16 @@ class Poui():
         ...     }
         ... ]
         >>> oHelper.FilterBrowse(filters)
+
+        >>> # Lookup field with several columns: the value is a dict of column/value pairs
+        >>> filters = [
+        ...     {
+        ...         'Asset': {'Asset Code': 'ATF_APT001', 'Item': '0003'}
+        ...     }
+        ... ]
+        >>> oHelper.FilterBrowse(filters)
+
+        A dict value is only supported for lookup fields. For any other field type, an error (log_error) is raised.
         """
         self.config._flag_is_new_browse = True
         self.__poui._set_browse_filters(filters)
@@ -2474,28 +2484,37 @@ class Poui():
         """
         self.__poui._remove_filters_from_browse()
 
-    def ClickLookUpThf(self, label: str, search_value: str, search_column: str = '', position: int = 1) -> None:
+    def ClickLookUpThf(self, label: str, search_value: Union[str, Dict[str, str]], search_column: str = '', position: int = 1) -> None:
         """
         Click on THF (Totvs Lookup Field) advanced lookup to search and select a value.
         
-        This method automates the complete THF lookup workflow: opening the advanced search dialog,
-        optionally filtering by column, entering search criteria, executing the search, and selecting
-        the desired record from the results.
+        This method automates the THF lookup workflow. Without search_column, a str value is only typed in the
+        field and the first item of the suggestion list is selected. With search_column, or with a dict value,
+        the advanced search dialog is used to search and select the desired record.
         
         Workflow:
+        A str without search_column (quick fill, no advanced search):
+        1. Fills the lookup input field with search_value
+        2. Selects the first item of the list
+        
+        A str with search_column, or a dict (advanced search):
         1. Clicks on the lookup input field
         2. Triggers the advanced search dialog
-        3. Optionally filters by column (if search_column is provided)
-        4. Fills the search input with search_value
+        3. Selects the column of the search filter at the top (the search_column, or the first key of the dict)
+        4. Fills the search input with the value of that column (the first value of the dict)
         5. Clicks the search icon
-        6. Selects the first matching row from results
-        7. Confirms the selection by clicking the Select button
+        6. Looks for the row that matches all the column/value pairs, loading more results when needed
+        7. Marks the radio button of that row
+        8. Confirms the selection by clicking the Select button
         
         :param label: The label or name of the lookup field to interact with. Must match the field label visible on the screen.
         :type label: str
-        :param search_value: The value to search for in the advanced search dialog. Will be entered in the search input field.
-        :type search_value: str
-        :param search_column: Optional column name to apply filter before searching. If empty, no column filter is applied. Use when you need to restrict search to a specific column. - **Default:** '' (empty string)
+        :param search_value: The value to search for, as a str or a dict.
+                             A str with search_column performs the advanced search, equivalent to a dict with a single pair.
+                             A str without search_column only fills the field and selects the first item of the list, without advanced search.
+                             A dict maps column names to values: the first pair filters the advanced search and all pairs select the row.
+        :type search_value: str or dict[str, str]
+        :param search_column: Optional column name to apply filter before searching. If empty, no column filter is applied. Use when you need to restrict search to a specific column. Ignored when search_value is a dict. - **Default:** '' (empty string)
         :type search_column: str
         :param position: Position of the field when multiple fields with the same label exist on the same screen. 1-based indexing. - **Default:** 1
         :type position: int
@@ -2516,6 +2535,16 @@ class Poui():
         
         >>> # Complex example - filtered search at specific position
         >>> oHelper.ClickLookUpThf(label='Customer', search_value='Acme Corp', search_column='Name', position=1)
+
+        >>> # Multi-column lookup - the first pair filters the search, all pairs select the row
+        >>> oHelper.ClickLookUpThf(label='Asset', search_value={'Asset Code': 'ATF_APT001', 'Item': '0003'})
+
+        >>> # A str with search_column is equivalent to a dict with a single pair
+        >>> oHelper.ClickLookUpThf(label='Asset', search_value='ATF_APT001', search_column='Asset Code')
+        >>> oHelper.ClickLookUpThf(label='Asset', search_value={'Asset Code': 'ATF_APT001'})
+
+        >>> # A str without search_column only fills the field and picks the first item of the list (no advanced search)
+        >>> oHelper.ClickLookUpThf(label='Asset', search_value='ATF_APT001')
         
         :raises Exception: If the lookup field is not found or interaction fails. Error details will be logged.
         """

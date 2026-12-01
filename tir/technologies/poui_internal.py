@@ -26,7 +26,7 @@ from datetime import datetime
 from tir.technologies.core.logging_config import logger
 import pathlib
 import json
-from typing import List
+from typing import Dict, List, Union
 
 def count_time(func):
     """
@@ -6727,6 +6727,10 @@ class PouiInternal(Base):
 
                 logger().info(f"Field '{field}' identified as type: '{field_type}'")
 
+                if isinstance(value, dict) and field_type != 'thf-lookup':
+                    self.log_error(f"Field '{field}' is not a lookup. A dict value is only supported for lookup fields.")
+                    return
+
                 if field_type in ('po-input', 'po-datepicker'):
                     self._fill_input(input_element, value, field)
                     self._check_input_error_message(input_element)
@@ -6735,7 +6739,7 @@ class PouiInternal(Base):
                     self.click_select(field, value)
 
                 elif field_type == 'thf-lookup':
-                    self._fill_lookup_input(input_element, value, field)
+                    self._set_lookup_field(input_element, value, field)
 
                 else:
                     logger().warning(f"Unknown field type '{field_type}' for field '{field}'. Trying default input fill.")
@@ -6968,6 +6972,341 @@ class PouiInternal(Base):
                 return po_tag
 
         return None
+
+
+    def _normalize_lookup_value(self, value, field: str = ''):
+        """
+        [Internal]
+
+        Normalizes the value informed for a thf-lookup field to ``str`` or ``dict`` of ``str``.
+
+        :param value: Value informed by the user. ``str`` or ``dict`` (column -> value).
+        :type value: str or dict
+        :param field: Field label, used in log messages. - **Default:** '' (empty string)
+        :type field: str
+        :return: The value as ``str``, or a new ``dict`` with keys and values as ``str`` keeping the
+            original order. Returns ``None`` after logging an error when the value is ``None``,
+            when a ``dict`` key or value is ``None``, or when the ``dict`` is empty.
+        :rtype: str or dict
+
+        Usage:
+
+        >>> # Called internally
+        >>> self._normalize_lookup_value({'code': 1, 'name': 'abc'}, 'Customer')
+        """
+        none_message = f"Lookup field '{field}' received None. Inform a str or a dict."
+
+        if value is None:
+            self.log_error(none_message)
+            return
+
+        if isinstance(value, dict):
+            if not value:
+                self.log_error(f"Lookup field '{field}' received an empty dict. Inform at least one column/value pair.")
+                return
+
+            normalized = {}
+            for column, column_value in value.items():
+                if column is None or column_value is None:
+                    self.log_error(none_message)
+                    return
+                normalized[str(column)] = str(column_value)
+            return normalized
+
+        return str(value)
+
+
+    def _set_lookup_field(self, input_element, value, field: str = '', search_column: str = '') -> None:
+        """
+        [Internal]
+
+        Sets a thf-lookup field choosing between the quick fill and the advanced search.
+
+        A ``str`` value without ``search_column`` is typed in the field and the first matching
+        suggestion is clicked. A ``dict`` value (column -> value), or a ``str`` value with
+        ``search_column``, is selected through the advanced search modal.
+
+        :param input_element: Input element of the lookup field.
+        :type input_element: bs4.element.Tag
+        :param value: Value to be set. ``str`` or ``dict`` (column -> value).
+        :type value: str or dict
+        :param field: Field label, used in log messages. - **Default:** '' (empty string)
+        :type field: str
+        :param search_column: Column used to filter the advanced search when ``value`` is a ``str``.
+            It is ignored when ``value`` is a ``dict``. - **Default:** '' (empty string)
+        :type search_column: str
+        :return: None
+        :rtype: None
+
+        Usage:
+
+        >>> # Called internally
+        >>> self._set_lookup_field(input_element, {'code': '000001', 'name': 'abc'}, 'Customer')
+        """
+        value = self._normalize_lookup_value(value, field)
+        if value is None:
+            return
+
+        if isinstance(value, dict):
+            if search_column:
+                logger().info(f"Lookup field '{field}' received a dict, so search_column '{search_column}' is ignored.")
+            criteria = value
+        elif search_column:
+            criteria = {str(search_column): value}
+        else:
+            self._fill_lookup_input(input_element, value, field)
+            return
+
+        self._open_lookup_advanced_search(input_element)
+        self._select_lookup_advanced_row(criteria, field)
+
+
+    def _open_lookup_advanced_search(self, input_element) -> None:
+        """
+        [Internal]
+
+        Opens the advanced search modal of a thf-lookup field.
+
+        Clicks the lookup input, clicks the advanced search option of its menu and waits for the loading to finish.
+
+        :param input_element: Input element of the lookup field.
+        :type input_element: bs4.element.Tag
+        :return: None
+        :rtype: None
+
+        Usage:
+
+        >>> # Called internally
+        >>> self._open_lookup_advanced_search(input_element)
+        """
+        self._click_input(input_element)
+        self._click_lookup_item(self.language.perform_advanced_search)
+        self._po_loading()
+
+
+    def _select_lookup_search_column(self, column: str, field: str = '') -> None:
+        """
+        [Internal]
+
+        Selects a column in the search filter dropdown of the lookup advanced search modal.
+
+        Opens the first visible po-dropdown of the current container, reads the visible po-item-list
+        entries and clicks the one whose text matches the column (case-insensitive, ignoring
+        leading and trailing spaces). The dropdown opening is retried for up to ``config.time_out / 3``.
+        If the column is not among the items, ``log_error`` lists the available columns.
+
+        :param column: Column name to select in the search filter.
+        :type column: str
+        :param field: Field label, used in log messages. - **Default:** '' (empty string)
+        :type field: str
+        :return: None
+        :rtype: None
+
+        Usage:
+
+        >>> # Called internally
+        >>> self._select_lookup_search_column('Code', 'Asset')
+        """
+        term = 'po-dropdown'
+        item_term = 'po-item-list'
+        click_type = 1
+        dropdown_selenium = None
+
+        self.wait_element(term=term, scrap_type=enum.ScrapType.CSS_SELECTOR)
+
+        logger().info(f"Selecting lookup search column: {column}")
+
+        endtime = time.time() + (self.config.time_out / 3)
+        while time.time() < endtime:
+            dropdown_soup = self.get_container_elements(term, select_all=False, filter_displayeds=True)
+            if dropdown_soup:
+                dropdown_selenium = self.soup_to_selenium(dropdown_soup, twebview=True)
+                if self.get_dropdown_state(dropdown_selenium) == 'open':
+                    break
+                dropdown_button = dropdown_selenium.find_elements(By.CSS_SELECTOR, 'div')
+                if dropdown_button:
+                    self.click(dropdown_button[0], click_type=enum.ClickType(click_type))
+                    click_type = click_type + 1 if click_type < 3 else 1
+            time.sleep(1)
+
+        if not dropdown_selenium or self.get_dropdown_state(dropdown_selenium) != 'open':
+            self.log_error(f"Couldn't open the lookup search filter of '{field}'.")
+            return
+
+        items = self.get_container_elements(item_term, filter_displayeds=True) or []
+        wanted = column.lower().strip()
+        item = next((x for x in items if x.text.lower().strip() == wanted), None)
+
+        if not item:
+            available = [x.text.strip() for x in items]
+            self.log_error(f"Column '{column}' not found in the lookup search filter of '{field}'. "
+                           f"Available columns: {available}")
+            return
+
+        self.poui_click(item)
+
+
+    def _load_more_lookup_results(self, current_rows: int) -> bool:
+        """
+        [Internal]
+
+        Clicks the "show more" button of the lookup advanced search modal and waits for new rows.
+
+        The button is found by its ``data-thf-element="grid-show-more-button"`` attribute, so the
+        method does not depend on the language. It returns False without clicking when the button
+        does not exist or is disabled (the inner ``button`` has the ``disabled`` attribute; without
+        it, the button is enabled). After the click, it waits
+        for the loading to end and then for up to ``min(5, remaining time of config.time_out)``
+        seconds, in steps of 0.5 second, for the ``tbody > tr`` count to exceed ``current_rows``.
+
+        :param current_rows: Number of rows (``tbody > tr``) currently in the modal table.
+        :type current_rows: int
+        :return: True if the table got more rows after the click, False otherwise.
+        :rtype: bool
+
+        Usage:
+
+        >>> # Called internally
+        >>> rows = len(self.get_container_elements('tbody > tr'))
+        >>> has_more = self._load_more_lookup_results(rows)
+        """
+        button_selector = 'po-button[data-thf-element="grid-show-more-button"]'
+        step = 0.5
+
+        po_button = self.get_container_elements(button_selector, select_all=False)
+        if not po_button:
+            logger().debug("Show more button not found in the lookup modal.")
+            return False
+
+        inner_button = po_button.find('button')
+        if not inner_button:
+            logger().debug("Show more button has no inner button.")
+            return False
+
+        if inner_button.has_attr('disabled'):
+            logger().debug("Show more button is disabled in the lookup modal.")
+            return False
+
+        logger().info(f"Loading more results. Rows: {current_rows}")
+
+        endtime = time.time() + self.config.time_out
+        self.poui_click(inner_button)
+        self._po_loading(timeout_appear=2)
+
+        wait_end = time.time() + max(0, min(5, endtime - time.time()))
+        while True:
+            rows = self.get_container_elements('tbody > tr') or []
+            if len(rows) > current_rows:
+                return True
+            if time.time() >= wait_end:
+                return False
+            time.sleep(step)
+
+
+    def _find_lookup_row(self, criteria: Dict[str, str], field: str = ''):
+        """
+        [Internal]
+
+        Finds, in the lookup advanced search modal, the first row that matches all column/value pairs.
+
+        The table is read without waiting for it (no ``wait_element``), so each page costs no extra timeout.
+        The columns of ``criteria`` are validated against the table header (case-insensitive, ignoring
+        leading and trailing spaces). When no row matches, the "show more" button is used to load the next
+        page and the search is repeated, until the row is found, there are no more results or
+        ``config.time_out`` ends. When the table has no rows right after the search, it waits up to
+        ``min(5, remaining time)`` seconds, in steps of 0.5 second, before treating it as empty.
+
+        :param criteria: Column name and value pairs, all of them already ``str``.
+        :type criteria: dict
+        :param field: Field label, used in log messages. - **Default:** '' (empty string)
+        :type field: str
+        :return: Table element and index of the first matching row in ``tbody > tr``,
+                 or None if ``log_error`` was called.
+        :rtype: tuple(bs4.element.Tag, int)
+
+        Usage:
+
+        >>> # Called internally
+        >>> table, index = self._find_lookup_row({'Code': 'A001', 'Item': '0003'}, 'Asset')
+        """
+        term = "[class='po-table'], po-table, kendo-grid"
+        step = 0.5
+        columns = list(criteria.keys())
+        values = list(criteria.values())
+
+        endtime = time.time() + self.config.time_out
+        table = self.get_container_elements(term, select_all=False, filter_displayeds=True)
+
+        wait_end = time.time() + max(0, min(5, endtime - time.time()))
+        while (not table or not table.select('tbody tr')) and time.time() < wait_end:
+            time.sleep(step)
+            table = self.get_container_elements(term, select_all=False, filter_displayeds=True)
+
+        while table:
+            headers = self.get_headers_from_grids(table)
+            found_columns = list(headers[0].keys()) if headers else []
+            missing = [x for x in columns if x.strip().lower() not in found_columns]
+            if missing:
+                self.log_error(f"Columns {missing} not found in the lookup table of '{field}'. "
+                               f"Columns found: {found_columns}")
+                return
+
+            row_count = len(table.select('tbody tr'))
+            indexes = self._find_row_by_content(table, columns, values)
+            if indexes:
+                logger().info(f"Lookup row selected in '{field}' with {criteria}. Row index: {indexes[0]}")
+                return table, indexes[0]
+
+            if time.time() >= endtime or not self._load_more_lookup_results(row_count):
+                break
+
+            table = self.get_container_elements(term, select_all=False, filter_displayeds=True)
+
+        self.log_error(f"Lookup row not found in '{field}' with: {criteria}.")
+        return
+
+
+    def _select_lookup_advanced_row(self, criteria: Dict[str, str], field: str = '') -> None:
+        """
+        [Internal]
+
+        With the lookup advanced search modal open, filters by the first column/value pair of
+        ``criteria``, finds the row that matches all pairs, selects its radio and clicks the select button.
+
+        :param criteria: Column name and value pairs, all of them already ``str``. The first pair
+                         is used in the search filter and all pairs are used to choose the row.
+        :type criteria: dict
+        :param field: Field label, used in log messages. - **Default:** '' (empty string)
+        :type field: str
+        :return: None
+        :rtype: None
+
+        Usage:
+
+        >>> # Called internally
+        >>> self._select_lookup_advanced_row({'Code': 'A001', 'Item': '0003'}, 'Asset')
+        """
+        first_column, first_value = next(iter(criteria.items()))
+
+        self._select_lookup_search_column(first_column, field)
+
+        self.input_value(self.language.search2, first_value, position=1, exec_enter_tab=False)
+        self.click_icon(label='', class_name='an an-magnifying-glass po-fonts-icon ng-star-inserted', position=1)
+        self._po_loading()
+
+        result = self._find_lookup_row(criteria, field)
+        if not result:
+            return
+        table, index = result
+
+        rows = table.select('tbody > tr')
+        radio = rows[index].select_one('po-radio, input[type="radio"]') if index < len(rows) else None
+        if not radio:
+            self.log_error("Couldn't find radio button in the lookup table row.")
+            return
+
+        self.toggle_radio(radio, True)
+        self.click_button(self.language.select)
 
 
     def _fill_lookup_input(self, input_element, value: str, field: str = '') -> None:
@@ -7793,50 +8132,46 @@ class PouiInternal(Base):
 
         return max(words, key=len)
 
-    def click_look_up_thf(self, label: str, search_value: str, search_column: str = '', position: int = 1) -> None:
+    def click_look_up_thf(self, label: str, search_value: Union[str, Dict[str, str]], search_column: str = '', position: int = 1) -> None:
         """
         [Internal]
-        
-        Interacts with THF (Totvs Lookup Field) advanced lookup to select a value.
-        
+
+        Interacts with THF (Totvs Lookup Field) to select a value.
+
+        A ``str`` without ``search_column`` fills the field and selects the first item of the suggestion list.
+        A ``dict`` (column -> value) selects the row through the advanced search, filtering by every pair.
+        A ``str`` with ``search_column`` is the same as a ``dict`` with a single pair.
+
         :param label: The label/name of the lookup field to interact with
         :type label: str
-        :param search_value: The value to search for in the advanced search
-        :type search_value: str
-        :param search_column: Optional column name to filter the search. If empty, no column filter is applied. - **Default:** '' (empty string)
+        :param search_value: The value to search for. ``str`` or ``dict`` mapping column names to values.
+        :type search_value: str or dict
+        :param search_column: Column name used to filter the advanced search when ``search_value`` is a ``str``.
+            It is ignored when ``search_value`` is a ``dict``. - **Default:** '' (empty string)
         :type search_column: str
         :param position: Position of the field element if multiple fields with same label exist. - **Default:** 1
         :type position: int
-        
+
         :return: None
         :rtype: None
+
+        Usage:
+
+        >>> # Fills the field and selects the first item of the list
+        >>> poui_internal.click_look_up_thf('Customer', '000001')
+        >>> # Advanced search filtered by one column
+        >>> poui_internal.click_look_up_thf('Customer', '000001', search_column='code')
+        >>> # Same as the previous call
+        >>> poui_internal.click_look_up_thf('Customer', {'code': '000001'})
+        >>> # Advanced search filtered by several columns
+        >>> poui_internal.click_look_up_thf('Customer', {'code': '000001', 'name': 'abc'})
         """
 
         logger().info(f"Clicking on LookUp: {label}")
 
         try:
-            # Click on input
             input_field = self.return_input_element(label, position, term=self.elements_terms.get('input'))
-            self._click_input(input_field)
-            
-            self._click_lookup_item(self.language.perform_advanced_search)
-            self._po_loading()
-
-            # select column to filter
-            if search_column:
-                self._click_dropdown(subitems=search_column)
-
-            # fill input
-            self.input_value(self.language.search2, search_value, position=1, exec_enter_tab=False)
-
-            # click on search icon
-            self.click_icon(label='', class_name='an an-magnifying-glass po-fonts-icon ng-star-inserted', position=1)
-
-            # select first row
-            self.ClickTable(columns=search_column or None, values=search_value, radio_input=True)
-
-            # click on select button
-            self.click_button(self.language.select)
+            self._set_lookup_field(input_field, search_value, label, search_column)
         except Exception as e:
             self.log_error(f"Failed to interact with THF lookup field '{label}': {str(e)}")
 
