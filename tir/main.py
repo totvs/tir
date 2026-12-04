@@ -2578,3 +2578,42 @@ class Poui():
         >>> oHelper.ClickRadio("Tipo", position=2)
         """
         self.__poui.click_radio(label=label, active=active, position=position)
+
+    def CheckToaster(self, message: str = '', support_message: str = '', contains: bool = False,
+                     position: int = 1, click_action: bool = False, click_close: bool = False):
+        """
+        Checks the message of a POUI Toaster and, optionally, clicks its action button or closes it.
+        https://po-ui.io/documentation/po-toaster
+
+        Waits (up to the time_out of the config) for a visible toaster in the given position. Then compares
+        the texts, ignoring upper/lower case and white spaces. If the texts differ, the test fails showing the
+        expected and the found text (limited to 30 characters each). If they are equal, it only logs and goes on.
+
+        :param message: Toaster message (main text) expected.
+        :type message: str
+        :param support_message: Toaster support message expected. If empty, it is not checked. - **Default:** ''
+        :type support_message: str
+        :param contains: If False, the texts must be equal. If True, the found text must contain the expected text. - **Default:** False
+        :type contains: bool
+        :param position: Position of the toaster among the visible toasters, 1-based, in screen order. - **Default:** 1
+        :type position: int
+        :param click_action: Clicks on the toaster action button, whatever its text. - **Default:** False
+        :type click_action: bool
+        :param click_close: Clicks on the toaster close button until the toaster disappears. - **Default:** False
+        :type click_close: bool
+
+        Usage:
+
+        >>> # Checks the message of the first visible toaster:
+        >>> oHelper.CheckToaster(message="Record saved")
+        >>> # Checks the message and the support message:
+        >>> oHelper.CheckToaster(message="Error", support_message="Check the Code field")
+        >>> # Checks only part of the message:
+        >>> oHelper.CheckToaster(message="saved", contains=True)
+        >>> # Checks the second visible toaster and clicks on its action button:
+        >>> oHelper.CheckToaster(message="Record deleted", position=2, click_action=True)
+        >>> # Checks and closes the toaster:
+        >>> oHelper.CheckToaster(message="Record saved", click_close=True)
+        """
+        self.__poui.check_toaster(message=message, support_message=support_message, contains=contains,
+                                  position=position, click_action=click_action, click_close=click_close)
