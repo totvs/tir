@@ -120,8 +120,8 @@
           <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
            <div itemprop="articleBody">
              
-  <section id="module-tir">
-<span id="poui"></span><h1>Poui<a class="headerlink" href="#module-tir" title="Link to this heading"></a></h1>
+  <section id="poui">
+<h1>Poui<a class="headerlink" href="#poui" title="Link to this heading"></a></h1>
 <dl class="py class">
 <dt class="sig sig-object py" id="tir.main.Poui">
 <span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">tir.main.</span></span><span class="sig-name descname"><span class="pre">Poui</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config_path</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">''</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">autostart</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#tir.main.Poui" title="Link to this definition"></a></dt>
@@ -392,28 +392,35 @@ before using these methods in the script.</p>
 <p>Locate a link element inside PO UI components and perform a click on it. The search can use the
 visible link text and/or the element’s <cite>href</cite> attribute. When multiple elements match, the
 <cite>position</cite> parameter selects which occurrence to click (1-based).</p>
-<p>Parameters
-:param text: Visible text of the link to click. If empty, text matching is ignored.
-:type text: str
-:param href: Destination URL (<cite>href</cite> attribute) to match. Can be a relative or absolute URL.
-:type href: str
-:param position: 1-based index of the occurrence to click when several elements match - Default: 1
-:type position: int
-:param contains:    If False (default) the method requires an exact match of <cite>text</cite> or <cite>href</cite>;</p>
-<blockquote>
-<div><p>If True the method accepts a substring match.</p>
-</div></blockquote>
+<p><strong>Parameters</strong></p>
 <dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>text</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a>) – Visible text of the link to click. If empty, text matching is ignored.</p></li>
+<li><p><strong>href</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a>) – Destination URL (<cite>href</cite> attribute) to match. Can be a relative or absolute URL.</p></li>
+<li><p><strong>position</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a>) – 1-based index of the occurrence to click when several elements match - Default: 1</p></li>
+<li><p><strong>contains</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a>) – If False (default) the method requires an exact match of <cite>text</cite> or <cite>href</cite>;
+If True the method accepts a substring match.</p></li>
+</ul>
+</dd>
 </dl>
-<p>Behavior
-- If only <cite>text</cite> is provided, matching is performed on the element’s visible text.
-- If only <cite>href</cite> is provided, matching is performed solely on the <cite>href</cite> attribute.
-- If both <cite>text</cite> and <cite>href</cite> are provided, the method filters first by visible text, then by the destination URL (<cite>href</cite>).</p>
-<p>Returns
-:return: None</p>
-<p>Examples
-&gt;&gt;&gt; # Click by visible text
-&gt;&gt;&gt; oHelper.ClickLink(‘PO Link’)</p>
+<p><strong>Behavior</strong></p>
+<ul class="simple">
+<li><p>If only <cite>text</cite> is provided, matching is performed on the element’s visible text.</p></li>
+<li><p>If only <cite>href</cite> is provided, matching is performed solely on the <cite>href</cite> attribute.</p></li>
+<li><p>If both <cite>text</cite> and <cite>href</cite> are provided, the method filters first by visible text, then by the destination URL (<cite>href</cite>).</p></li>
+</ul>
+<p><strong>Returns</strong></p>
+<dl class="field-list simple">
+<dt class="field-odd">Returns<span class="colon">:</span></dt>
+<dd class="field-odd"><p>None</p>
+</dd>
+</dl>
+<p><strong>Examples</strong></p>
+<div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="c1"># Click by visible text</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">oHelper</span><span class="o">.</span><span class="n">ClickLink</span><span class="p">(</span><span class="s1">&#39;PO Link&#39;</span><span class="p">)</span>
+</pre></div>
+</div>
 <div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="c1"># Click by href</span>
 <span class="gp">&gt;&gt;&gt; </span><span class="n">oHelper</span><span class="o">.</span><span class="n">ClickLink</span><span class="p">(</span><span class="n">href</span><span class="o">=</span><span class="s1">&#39;https://po-ui.io&#39;</span><span class="p">)</span>
 </pre></div>
@@ -433,47 +440,51 @@ visible link text and/or the element’s <cite>href</cite> attribute. When multi
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>label</strong> – field from lookup input</p></li>
-<li><p><strong>search_value</strong> – Value to input in search field</p></li>
+<li><p><strong>label</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a>) – field from lookup input</p></li>
+<li><p><strong>search_value</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a>) – Value to input in search field</p></li>
 </ul>
 </dd>
-<dt class="field-even">Type<span class="colon">:</span></dt>
-<dd class="field-even"><p><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)">str</a></p>
-</dd>
-<dt class="field-odd">Type<span class="colon">:</span></dt>
-<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)">str</a></p>
-</dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p></p>
+<dd class="field-even"><p>None</p>
 </dd>
 </dl>
-<p>Usage:
-&gt;&gt;&gt; # Call the method:
-&gt;&gt;&gt; oHelper.ClickLookUp(“Base de Atendimento”, “006TE - PLS_08”)
-&gt;&gt;&gt; oHelper.ClickLookUp(“Base de Atendimento”)</p>
+<p>Usage:</p>
+<div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="c1"># Call the method:</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">oHelper</span><span class="o">.</span><span class="n">ClickLookUp</span><span class="p">(</span><span class="s2">&quot;Base de Atendimento&quot;</span><span class="p">,</span> <span class="s2">&quot;006TE - PLS_08&quot;</span><span class="p">)</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">oHelper</span><span class="o">.</span><span class="n">ClickLookUp</span><span class="p">(</span><span class="s2">&quot;Base de Atendimento&quot;</span><span class="p">)</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py method">
 <dt class="sig sig-object py" id="tir.main.Poui.ClickLookUpThf">
-<span class="sig-name descname"><span class="pre">ClickLookUpThf</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">label</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">search_value</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">search_column</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">''</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">position</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><span class="pre">int</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">1</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span></span><a class="headerlink" href="#tir.main.Poui.ClickLookUpThf" title="Link to this definition"></a></dt>
+<span class="sig-name descname"><span class="pre">ClickLookUpThf</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">label</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">search_value</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/library/typing.html#typing.Dict" title="(in Python v3.15)"><span class="pre">Dict</span></a><span class="p"><span class="pre">[</span></span><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a><span class="p"><span class="pre">,</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="n"><span class="pre">search_column</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">''</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">position</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><span class="pre">int</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">1</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span></span><a class="headerlink" href="#tir.main.Poui.ClickLookUpThf" title="Link to this definition"></a></dt>
 <dd><p>Click on THF (Totvs Lookup Field) advanced lookup to search and select a value.</p>
-<p>This method automates the complete THF lookup workflow: opening the advanced search dialog,
-optionally filtering by column, entering search criteria, executing the search, and selecting
-the desired record from the results.</p>
+<p>This method automates the THF lookup workflow. Without search_column, a str value is only typed in the
+field and the first item of the suggestion list is selected. With search_column, or with a dict value,
+the advanced search dialog is used to search and select the desired record.</p>
 <p>Workflow:
+A str without search_column (quick fill, no advanced search):
+1. Fills the lookup input field with search_value
+2. Selects the first item of the list</p>
+<p>A str with search_column, or a dict (advanced search):
 1. Clicks on the lookup input field
 2. Triggers the advanced search dialog
-3. Optionally filters by column (if search_column is provided)
-4. Fills the search input with search_value
+3. Selects the column of the search filter at the top (the search_column, or the first key of the dict)
+4. Fills the search input with the value of that column (the first value of the dict)
 5. Clicks the search icon
-6. Selects the first matching row from results
-7. Confirms the selection by clicking the Select button</p>
+6. Looks for the row that matches all the column/value pairs, loading more results when needed
+7. Marks the radio button of that row
+8. Confirms the selection by clicking the Select button</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>label</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a>) – The label or name of the lookup field to interact with. Must match the field label visible on the screen.</p></li>
-<li><p><strong>search_value</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a>) – The value to search for in the advanced search dialog. Will be entered in the search input field.</p></li>
-<li><p><strong>search_column</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a>) – Optional column name to apply filter before searching. If empty, no column filter is applied. Use when you need to restrict search to a specific column. - <strong>Default:</strong> ‘’ (empty string)</p></li>
+<li><p><strong>search_value</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em> or </em><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#dict" title="(in Python v3.15)"><em>dict</em></a><em>[</em><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em>, </em><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em>]</em>) – The value to search for, as a str or a dict.
+A str with search_column performs the advanced search, equivalent to a dict with a single pair.
+A str without search_column only fills the field and selects the first item of the list, without advanced search.
+A dict maps column names to values: the first pair filters the advanced search and all pairs select the row.</p></li>
+<li><p><strong>search_column</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a>) – Optional column name to apply filter before searching. If empty, no column filter is applied. Use when you need to restrict search to a specific column. Ignored when search_value is a dict. - <strong>Default:</strong> ‘’ (empty string)</p></li>
 <li><p><strong>position</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a>) – Position of the field when multiple fields with the same label exist on the same screen. 1-based indexing. - <strong>Default:</strong> 1</p></li>
 </ul>
 </dd>
@@ -499,6 +510,19 @@ the desired record from the results.</p>
 </div>
 <div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="c1"># Complex example - filtered search at specific position</span>
 <span class="gp">&gt;&gt;&gt; </span><span class="n">oHelper</span><span class="o">.</span><span class="n">ClickLookUpThf</span><span class="p">(</span><span class="n">label</span><span class="o">=</span><span class="s1">&#39;Customer&#39;</span><span class="p">,</span> <span class="n">search_value</span><span class="o">=</span><span class="s1">&#39;Acme Corp&#39;</span><span class="p">,</span> <span class="n">search_column</span><span class="o">=</span><span class="s1">&#39;Name&#39;</span><span class="p">,</span> <span class="n">position</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+</pre></div>
+</div>
+<div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="c1"># Multi-column lookup - the first pair filters the search, all pairs select the row</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">oHelper</span><span class="o">.</span><span class="n">ClickLookUpThf</span><span class="p">(</span><span class="n">label</span><span class="o">=</span><span class="s1">&#39;Asset&#39;</span><span class="p">,</span> <span class="n">search_value</span><span class="o">=</span><span class="p">{</span><span class="s1">&#39;Asset Code&#39;</span><span class="p">:</span> <span class="s1">&#39;ATF_APT001&#39;</span><span class="p">,</span> <span class="s1">&#39;Item&#39;</span><span class="p">:</span> <span class="s1">&#39;0003&#39;</span><span class="p">})</span>
+</pre></div>
+</div>
+<div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="c1"># A str with search_column is equivalent to a dict with a single pair</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">oHelper</span><span class="o">.</span><span class="n">ClickLookUpThf</span><span class="p">(</span><span class="n">label</span><span class="o">=</span><span class="s1">&#39;Asset&#39;</span><span class="p">,</span> <span class="n">search_value</span><span class="o">=</span><span class="s1">&#39;ATF_APT001&#39;</span><span class="p">,</span> <span class="n">search_column</span><span class="o">=</span><span class="s1">&#39;Asset Code&#39;</span><span class="p">)</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">oHelper</span><span class="o">.</span><span class="n">ClickLookUpThf</span><span class="p">(</span><span class="n">label</span><span class="o">=</span><span class="s1">&#39;Asset&#39;</span><span class="p">,</span> <span class="n">search_value</span><span class="o">=</span><span class="p">{</span><span class="s1">&#39;Asset Code&#39;</span><span class="p">:</span> <span class="s1">&#39;ATF_APT001&#39;</span><span class="p">})</span>
+</pre></div>
+</div>
+<div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="c1"># A str without search_column only fills the field and picks the first item of the list (no advanced search)</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">oHelper</span><span class="o">.</span><span class="n">ClickLookUpThf</span><span class="p">(</span><span class="n">label</span><span class="o">=</span><span class="s1">&#39;Asset&#39;</span><span class="p">,</span> <span class="n">search_value</span><span class="o">=</span><span class="s1">&#39;ATF_APT001&#39;</span><span class="p">)</span>
 </pre></div>
 </div>
 <dl class="field-list simple">
@@ -641,25 +665,18 @@ Use <cite>columns</cite> and <cite>values</cite> parameters for cleaner, more fl
 <li><p><strong>second_content</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a>) – [DEPRECATED] Value to match in second column</p></li>
 <li><p><strong>table_number</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a>) – Table position number when multiple table exist - <strong>Default:</strong> 1</p></li>
 <li><p><strong>itens</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a>) – [DEPRECATED] Click all items matching criteria - <strong>Default:</strong> False</p></li>
-<li><p><strong>click_cell</strong> – Column name where the click action should occur.</p></li>
+<li><p><strong>click_cell</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a>) – Column name where the click action should occur.
+If you need to select rows consider to use checkbox or radio_input parameters - <strong>Default:</strong> None</p></li>
+<li><p><strong>checkbox</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a>) – If True/False, toggles checkbox to that state - <strong>Default:</strong> None</p></li>
+<li><p><strong>radio_input</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a>) – Desired radio button state (True/False). The method clicks until this state is reached - <strong>Default:</strong> None</p></li>
+<li><p><strong>columns</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em> or </em><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><em>list</em></a>) – Column name(s) to filter. Can be a string, or list</p></li>
+<li><p><strong>values</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em> or </em><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><em>list</em></a>) – Value(s) to match in columns. Can be a string, or list</p></li>
+<li><p><strong>match_all</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a>) – If True, performs action on all matching rows. If False, only first match - <strong>Default:</strong> False</p></li>
+<li><p><strong>icon_class</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a>) – Icon class name to click within the row. Supports partial class name
+matching (e.g., ‘arrow-up-right’, ‘ph-arrow-up-right’, ‘an-arrow-up-right’) - <strong>Default:</strong> None</p></li>
 </ul>
 </dd>
 </dl>
-<p>If you need to select rows consider to use checkbox or radio_input parameters - <strong>Default:</strong> None
-:type click_cell: str
-:param checkbox: If True/False, toggles checkbox to that state - <strong>Default:</strong> None
-:type checkbox: bool
-:param radio_input: Desired radio button state (True/False). The method clicks until this state is reached - <strong>Default:</strong> None
-:type radio_input: bool
-:param columns: Column name(s) to filter. Can be a string, or list
-:type columns: str or list
-:param values: Value(s) to match in columns. Can be a string, or list
-:type values: str or list
-:param match_all: If True, performs action on all matching rows. If False, only first match - <strong>Default:</strong> False
-:type match_all: bool
-:param icon_class: Icon class name to click within the row. Supports partial class name
-matching (e.g., ‘arrow-up-right’, ‘ph-arrow-up-right’, ‘an-arrow-up-right’) - <strong>Default:</strong> None
-:type icon_class: str</p>
 <p>Usage:</p>
 <div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="c1"># Legacy calls (deprecated):</span>
 <span class="gp">&gt;&gt;&gt; </span><span class="n">oHelper</span><span class="o">.</span><span class="n">ClickTable</span><span class="p">(</span><span class="s2">&quot;Branch&quot;</span><span class="p">,</span> <span class="s2">&quot;&quot;</span><span class="p">,</span> <span class="s2">&quot;D MG 01&quot;</span><span class="p">,</span> <span class="s2">&quot;&quot;</span><span class="p">,</span> <span class="n">click_cell</span><span class="o">=</span><span class="s2">&quot;Edit&quot;</span><span class="p">)</span>
@@ -754,6 +771,16 @@ If there is more than one radio, the first one is used. - <strong>Default:</stro
 <span class="gp">&gt;&gt;&gt; </span><span class="n">oHelper</span><span class="o">.</span><span class="n">FilterBrowse</span><span class="p">(</span><span class="n">filters</span><span class="p">)</span>
 </pre></div>
 </div>
+<div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="c1"># Lookup field with several columns: the value is a dict of column/value pairs</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">filters</span> <span class="o">=</span> <span class="p">[</span>
+<span class="gp">... </span>    <span class="p">{</span>
+<span class="gp">... </span>        <span class="s1">&#39;Asset&#39;</span><span class="p">:</span> <span class="p">{</span><span class="s1">&#39;Asset Code&#39;</span><span class="p">:</span> <span class="s1">&#39;ATF_APT001&#39;</span><span class="p">,</span> <span class="s1">&#39;Item&#39;</span><span class="p">:</span> <span class="s1">&#39;0003&#39;</span><span class="p">}</span>
+<span class="gp">... </span>    <span class="p">}</span>
+<span class="gp">... </span><span class="p">]</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">oHelper</span><span class="o">.</span><span class="n">FilterBrowse</span><span class="p">(</span><span class="n">filters</span><span class="p">)</span>
+</pre></div>
+</div>
+<p>A dict value is only supported for lookup fields. For any other field type, an error (log_error) is raised.</p>
 </dd></dl>
 
 <dl class="py method">
@@ -860,13 +887,18 @@ delegates to <a class="reference internal" href="#tir.main.Poui.ClickRadio" titl
 <a class="reference external" href="https://po-ui.io/documentation/po-page-dynamic-search">https://po-ui.io/documentation/po-page-dynamic-search</a></p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>content</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a>) – Content to be Search.</p>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>content</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a>) – Content to be Search.</p></li>
+<li><p><strong>placeholder</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a>) – Placeholder of the search input, used to select it when there is more than one.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>None</p>
 </dd>
 </dl>
 <p>Usage:</p>
 <div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="c1"># Call the method:</span>
 <span class="gp">&gt;&gt;&gt; </span><span class="n">oHelper</span><span class="o">.</span><span class="n">POSearch</span><span class="p">(</span><span class="n">content</span><span class="o">=</span><span class="s1">&#39;Content to be Search&#39;</span><span class="p">)</span>
-<span class="go">:return: None</span>
 </pre></div>
 </div>
 </dd></dl>
