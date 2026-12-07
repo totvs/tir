@@ -1,5 +1,5 @@
 import os
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Union
 
 from tir.technologies.webapp_internal import WebappInternal
 from tir.technologies.apw_internal import ApwInternal
@@ -1331,6 +1331,7 @@ class Webapp():
         """
 
         :return: connection object
+
         Usage:
 
         >>> # Call the method:
@@ -1342,7 +1343,8 @@ class Webapp():
         """
 
         :param connection: connection object
-        :type param: object
+        :type connection: object
+
         Usage:
 
         >>> # Call the method:
@@ -1932,11 +1934,14 @@ class Poui():
 
         :param content: Content to be Search.
         :type content: str
+        :param placeholder: Placeholder of the search input, used to select it when there is more than one.
+        :type placeholder: str
+        :return: None
+
         Usage:
 
         >>> # Call the method:
         >>> oHelper.POSearch(content='Content to be Search')
-        :return: None
         """
         self.__poui.POSearch(content, placeholder)
 
@@ -1974,7 +1979,7 @@ class Poui():
             :param itens: [DEPRECATED] Click all items matching criteria - **Default:** False
             :type itens: bool
             :param click_cell: Column name where the click action should occur.
-            If you need to select rows consider to use checkbox or radio_input parameters - **Default:** None
+                If you need to select rows consider to use checkbox or radio_input parameters - **Default:** None
             :type click_cell: str
             :param checkbox: If True/False, toggles checkbox to that state - **Default:** None
             :type checkbox: bool
@@ -1987,7 +1992,7 @@ class Poui():
             :param match_all: If True, performs action on all matching rows. If False, only first match - **Default:** False
             :type match_all: bool
             :param icon_class: Icon class name to click within the row. Supports partial class name
-            matching (e.g., 'arrow-up-right', 'ph-arrow-up-right', 'an-arrow-up-right') - **Default:** None
+                matching (e.g., 'arrow-up-right', 'ph-arrow-up-right', 'an-arrow-up-right') - **Default:** None
             :type icon_class: str
 
             Usage:
@@ -2315,11 +2320,13 @@ class Poui():
         https://po-ui.io/documentation/po-lookup
 
         :param label: field from lookup input
-        :type: str
+        :type label: str
         :param search_value: Value to input in search field
-        :type: str
-        :return:
+        :type search_value: str
+        :return: None
+
         Usage:
+
         >>> # Call the method:
         >>> oHelper.ClickLookUp("Base de Atendimento", "006TE - PLS_08")
         >>> oHelper.ClickLookUp("Base de Atendimento")
@@ -2335,26 +2342,30 @@ class Poui():
         visible link text and/or the element's `href` attribute. When multiple elements match, the
         `position` parameter selects which occurrence to click (1-based).
 
-        Parameters
+        **Parameters**
+
         :param text: Visible text of the link to click. If empty, text matching is ignored.
         :type text: str
         :param href: Destination URL (`href` attribute) to match. Can be a relative or absolute URL.
         :type href: str
         :param position: 1-based index of the occurrence to click when several elements match - Default: 1
         :type position: int
-        :param contains:    If False (default) the method requires an exact match of `text` or `href`;
-                            If True the method accepts a substring match.
+        :param contains: If False (default) the method requires an exact match of `text` or `href`;
+            If True the method accepts a substring match.
         :type contains: bool
 
-        Behavior
+        **Behavior**
+
         - If only `text` is provided, matching is performed on the element's visible text.
         - If only `href` is provided, matching is performed solely on the `href` attribute.
         - If both `text` and `href` are provided, the method filters first by visible text, then by the destination URL (`href`).
 
-        Returns
+        **Returns**
+
         :return: None
 
-        Examples
+        **Examples**
+
         >>> # Click by visible text
         >>> oHelper.ClickLink('PO Link')
 
@@ -2448,6 +2459,16 @@ class Poui():
         ...     }
         ... ]
         >>> oHelper.FilterBrowse(filters)
+
+        >>> # Lookup field with several columns: the value is a dict of column/value pairs
+        >>> filters = [
+        ...     {
+        ...         'Asset': {'Asset Code': 'ATF_APT001', 'Item': '0003'}
+        ...     }
+        ... ]
+        >>> oHelper.FilterBrowse(filters)
+
+        A dict value is only supported for lookup fields. For any other field type, an error (log_error) is raised.
         """
         self.config._flag_is_new_browse = True
         self.__poui._set_browse_filters(filters)
@@ -2463,28 +2484,37 @@ class Poui():
         """
         self.__poui._remove_filters_from_browse()
 
-    def ClickLookUpThf(self, label: str, search_value: str, search_column: str = '', position: int = 1) -> None:
+    def ClickLookUpThf(self, label: str, search_value: Union[str, Dict[str, str]], search_column: str = '', position: int = 1) -> None:
         """
         Click on THF (Totvs Lookup Field) advanced lookup to search and select a value.
         
-        This method automates the complete THF lookup workflow: opening the advanced search dialog,
-        optionally filtering by column, entering search criteria, executing the search, and selecting
-        the desired record from the results.
+        This method automates the THF lookup workflow. Without search_column, a str value is only typed in the
+        field and the first item of the suggestion list is selected. With search_column, or with a dict value,
+        the advanced search dialog is used to search and select the desired record.
         
         Workflow:
+        A str without search_column (quick fill, no advanced search):
+        1. Fills the lookup input field with search_value
+        2. Selects the first item of the list
+        
+        A str with search_column, or a dict (advanced search):
         1. Clicks on the lookup input field
         2. Triggers the advanced search dialog
-        3. Optionally filters by column (if search_column is provided)
-        4. Fills the search input with search_value
+        3. Selects the column of the search filter at the top (the search_column, or the first key of the dict)
+        4. Fills the search input with the value of that column (the first value of the dict)
         5. Clicks the search icon
-        6. Selects the first matching row from results
-        7. Confirms the selection by clicking the Select button
+        6. Looks for the row that matches all the column/value pairs, loading more results when needed
+        7. Marks the radio button of that row
+        8. Confirms the selection by clicking the Select button
         
         :param label: The label or name of the lookup field to interact with. Must match the field label visible on the screen.
         :type label: str
-        :param search_value: The value to search for in the advanced search dialog. Will be entered in the search input field.
-        :type search_value: str
-        :param search_column: Optional column name to apply filter before searching. If empty, no column filter is applied. Use when you need to restrict search to a specific column. - **Default:** '' (empty string)
+        :param search_value: The value to search for, as a str or a dict.
+                             A str with search_column performs the advanced search, equivalent to a dict with a single pair.
+                             A str without search_column only fills the field and selects the first item of the list, without advanced search.
+                             A dict maps column names to values: the first pair filters the advanced search and all pairs select the row.
+        :type search_value: str or dict[str, str]
+        :param search_column: Optional column name to apply filter before searching. If empty, no column filter is applied. Use when you need to restrict search to a specific column. Ignored when search_value is a dict. - **Default:** '' (empty string)
         :type search_column: str
         :param position: Position of the field when multiple fields with the same label exist on the same screen. 1-based indexing. - **Default:** 1
         :type position: int
@@ -2505,6 +2535,16 @@ class Poui():
         
         >>> # Complex example - filtered search at specific position
         >>> oHelper.ClickLookUpThf(label='Customer', search_value='Acme Corp', search_column='Name', position=1)
+
+        >>> # Multi-column lookup - the first pair filters the search, all pairs select the row
+        >>> oHelper.ClickLookUpThf(label='Asset', search_value={'Asset Code': 'ATF_APT001', 'Item': '0003'})
+
+        >>> # A str with search_column is equivalent to a dict with a single pair
+        >>> oHelper.ClickLookUpThf(label='Asset', search_value='ATF_APT001', search_column='Asset Code')
+        >>> oHelper.ClickLookUpThf(label='Asset', search_value={'Asset Code': 'ATF_APT001'})
+
+        >>> # A str without search_column only fills the field and picks the first item of the list (no advanced search)
+        >>> oHelper.ClickLookUpThf(label='Asset', search_value='ATF_APT001')
         
         :raises Exception: If the lookup field is not found or interaction fails. Error details will be logged.
         """
