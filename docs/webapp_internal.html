@@ -336,6 +336,7 @@
 <li class="toctree-l3"><a class="reference internal" href="#tir.technologies.webapp_internal.WebappInternal.wait_selected_row"><code class="docutils literal notranslate"><span class="pre">WebappInternal.wait_selected_row()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#tir.technologies.webapp_internal.WebappInternal.wait_smart_erp_environment"><code class="docutils literal notranslate"><span class="pre">WebappInternal.wait_smart_erp_environment()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#tir.technologies.webapp_internal.WebappInternal.wait_until_to"><code class="docutils literal notranslate"><span class="pre">WebappInternal.wait_until_to()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="#tir.technologies.webapp_internal.WebappInternal.wait_user_screen"><code class="docutils literal notranslate"><span class="pre">WebappInternal.wait_user_screen()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#tir.technologies.webapp_internal.WebappInternal.warning_screen_selectors"><code class="docutils literal notranslate"><span class="pre">WebappInternal.warning_screen_selectors()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#tir.technologies.webapp_internal.WebappInternal.web_scrap"><code class="docutils literal notranslate"><span class="pre">WebappInternal.web_scrap()</span></code></a></li>
 </ul>
@@ -372,8 +373,8 @@
           <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
            <div itemprop="articleBody">
              
-  <section id="module-tir">
-<span id="webapp-internal"></span><h1>Webapp Internal<a class="headerlink" href="#module-tir" title="Link to this heading"></a></h1>
+  <section id="webapp-internal">
+<h1>Webapp Internal<a class="headerlink" href="#webapp-internal" title="Link to this heading"></a></h1>
 <dl class="py class">
 <dt class="sig sig-object py" id="tir.technologies.webapp_internal.WebappInternal">
 <span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">tir.technologies.webapp_internal.</span></span><span class="sig-name descname"><span class="pre">WebappInternal</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config_path</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">''</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">autostart</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#tir.technologies.webapp_internal.WebappInternal" title="Link to this definition"></a></dt>
@@ -529,15 +530,12 @@ fills the environment screen.</p>
 <li><p><strong>line</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a>) – Grid line that contains the column field to be checked.- <strong>Default:</strong> 1</p></li>
 <li><p><strong>grid_number</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a>) – Grid number of which grid should be checked when there are multiple grids on the same screen. - <strong>Default:</strong> 1</p></li>
 <li><p><strong>name_attr</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a>) – Boolean if search by Name attribute must be forced. - <strong>Default:</strong> False</p></li>
-<li><p><strong>input_field</strong> – False if the desired field is not an input type</p></li>
+<li><p><strong>input_field</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a>) – False if the desired field is not an input type</p></li>
+<li><p><strong>direction</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a>) – Desired direction to search for the element, currently accepts right and down</p></li>
+<li><p><strong>grid_memo_field</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a>) – Boolean if this is a memo grid field. - <strong>Default:</strong> False</p></li>
 </ul>
 </dd>
 </dl>
-<p>:type bool
-:param direction: Desired direction to search for the element, currently accepts right and down
-:type str
-:param grid_memo_field: Boolean if this is a memo grid field. - <strong>Default:</strong> False
-:type grid_memo_field: bool</p>
 <p>Usage:</p>
 <div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="c1"># Calling method to check a value of a field:</span>
 <span class="gp">&gt;&gt;&gt; </span><span class="n">oHelper</span><span class="o">.</span><span class="n">CheckResult</span><span class="p">(</span><span class="s2">&quot;A1_COD&quot;</span><span class="p">,</span> <span class="s2">&quot;000001&quot;</span><span class="p">)</span>
@@ -2151,9 +2149,14 @@ This method is responsible for closing the “coin screen” that opens after se
 
 <dl class="py method">
 <dt class="sig sig-object py" id="tir.technologies.webapp_internal.WebappInternal.close_news_screen">
-<span class="sig-name descname"><span class="pre">close_news_screen</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="headerlink" href="#tir.technologies.webapp_internal.WebappInternal.close_news_screen" title="Link to this definition"></a></dt>
+<span class="sig-name descname"><span class="pre">close_news_screen</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">check_error</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#tir.technologies.webapp_internal.WebappInternal.close_news_screen" title="Link to this definition"></a></dt>
 <dd><p>[Internal]</p>
 <p>Closes the news do programa screen.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>check_error</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a>) – If False, a failure to click the close button does not fail the test. - <strong>Default:</strong> True</p>
+</dd>
+</dl>
 <p>Usage:</p>
 <div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="c1"># Calling the method:</span>
 <span class="gp">&gt;&gt;&gt; </span><span class="bp">self</span><span class="o">.</span><span class="n">close_news_screen</span><span class="p">()</span>
@@ -2571,13 +2574,21 @@ Retries until the value matches or the timeout is reached.</p>
 <span class="sig-name descname"><span class="pre">filling_branch</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">shadow_root</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">container</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#tir.technologies.webapp_internal.WebappInternal.filling_branch" title="Link to this definition"></a></dt>
 <dd><p>[Internal]</p>
 <p>Fills the branch field on the environment screen with the value configured in config.json.
-Retries until the value matches or the timeout is reached.</p>
+Retries until the value matches or the timeout is reached. When the branch field is not
+found, it keeps looking until the timeout (config.time_out / 2) and then returns without
+filling it, without raising an exception and without calling log_error.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>shadow_root</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a>) – Indicates whether to use shadow root selectors. - <strong>Default:</strong> None</p></li>
 <li><p><strong>container</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a>) – CSS selector of the container element. - <strong>Default:</strong> None</p></li>
 </ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>None. The method returns after the branch is filled or the timeout is reached.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>None</p>
 </dd>
 </dl>
 </dd></dl>
@@ -3613,16 +3624,10 @@ Workaround method to be used instead of a lambda function on fill_grid method.</
 <dl class="py method">
 <dt class="sig sig-object py" id="tir.technologies.webapp_internal.WebappInternal.get_shadow_roots_content">
 <span class="sig-name descname"><span class="pre">get_shadow_roots_content</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="headerlink" href="#tir.technologies.webapp_internal.WebappInternal.get_shadow_roots_content" title="Link to this definition"></a></dt>
-<dd><blockquote>
-<div><p>[Internal]
+<dd><p>[Internal]
 Captures the innerHTML content of shadow roots from specific elements (wa-tab-page).
 Returns a list of innerHTML strings for comparison.
-Cleans special characters like</p>
-</div></blockquote>
-<dl class="simple">
-<dt>,       , </dt><dd><p>and multiple spaces in Python.</p>
-</dd>
-</dl>
+Cleans special characters (line breaks, tabs, carriage returns) and multiple spaces in Python.</p>
 </dd></dl>
 
 <dl class="py method">
@@ -4338,6 +4343,8 @@ zoom-out was applied to make the element visible.</p>
 <span class="sig-name descname"><span class="pre">reload_user_screen</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="headerlink" href="#tir.technologies.webapp_internal.WebappInternal.reload_user_screen" title="Link to this definition"></a></dt>
 <dd><p>[Internal]</p>
 <p>Refresh the page - retry load user_screen</p>
+<p>This method only reloads the page. Waiting for the login screen after
+the reload is the caller’s responsibility.</p>
 </dd></dl>
 
 <dl class="py method">
@@ -4394,13 +4401,15 @@ zoom-out was applied to make the element visible.</p>
 <li><p><strong>current_file</strong> – Current file recently impressed, this file is use to generate file_auto automatically.</p></li>
 </ul>
 </dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>None</p>
+</dd>
 </dl>
 <div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="c1"># File example:</span>
 <span class="gp">&gt;&gt;&gt; </span><span class="c1"># acda080rbase.##r</span>
 <span class="gp">&gt;&gt;&gt; </span><span class="c1"># acda080rauto.##r</span>
 <span class="gp">&gt;&gt;&gt; </span><span class="c1"># Calling the method:</span>
 <span class="gp">&gt;&gt;&gt; </span><span class="bp">self</span><span class="o">.</span><span class="n">oHelper</span><span class="o">.</span><span class="n">ReportComparison</span><span class="p">(</span><span class="n">base_file</span><span class="o">=</span><span class="s2">&quot;acda080rbase.##r&quot;</span><span class="p">,</span> <span class="n">current_file</span><span class="o">=</span><span class="s2">&quot;acda080rauto.##r&quot;</span><span class="p">)</span>
-<span class="go">:return:</span>
 </pre></div>
 </div>
 </dd></dl>
@@ -4995,7 +5004,8 @@ Update the password in the Protheus password change request screen</p>
 admin credentials) instead of the default user/password. - <strong>Default:</strong> False</p>
 </dd>
 <dt class="field-even">Raises<span class="colon">:</span></dt>
-<dd class="field-even"><p><a class="reference external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError" title="(in Python v3.15)"><strong>ValueError</strong></a> – If the user input element is not found/filled within the
+<dd class="field-even"><p><a class="reference external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError" title="(in Python v3.15)"><strong>ValueError</strong></a> – If the login screen is not found after the waits and reloads,
+if the user input element is not found/filled within the
 timeout, or if a non-empty password is configured but its input element
 is not found/filled within the timeout.</p>
 </dd>
@@ -5186,6 +5196,31 @@ Wait until the GridTree line count increases or decreases.</p>
 <span class="sig-name descname"><span class="pre">wait_until_to</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">expected_condition</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'element_to_be_clickable'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">element</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">locator</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">timeout</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#tir.technologies.webapp_internal.WebappInternal.wait_until_to" title="Link to this definition"></a></dt>
 <dd><p>[Internal]</p>
 <p>This method is responsible for encapsulating “wait.until”.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="tir.technologies.webapp_internal.WebappInternal.wait_user_screen">
+<span class="sig-name descname"><span class="pre">wait_user_screen</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">timeout</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#tir.technologies.webapp_internal.WebappInternal.wait_user_screen" title="Link to this definition"></a></dt>
+<dd><p>[Internal]</p>
+<p>Waits for the login screen (user input field) to be displayed.</p>
+<p>The screen type (POUI or default) is decided by the config attribute
+<code class="docutils literal notranslate"><span class="pre">poui_login</span></code>, the same criterion used by the login filling.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>timeout</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – Maximum time in seconds to wait for the login screen. <strong>Default:</strong> <code class="docutils literal notranslate"><span class="pre">None</span></code> (uses <code class="docutils literal notranslate"><span class="pre">self.config.time_out</span></code>).</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>True if the login screen was found before the timeout, False otherwise.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)">bool</a></p>
+</dd>
+</dl>
+<p>Usage:</p>
+<div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="c1"># Calling the method:</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">found</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">wait_user_screen</span><span class="p">(</span><span class="n">timeout</span><span class="o">=</span><span class="mf">45.0</span><span class="p">)</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py method">
