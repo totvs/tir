@@ -8298,33 +8298,101 @@ class PouiInternal(Base):
         return self.web_scrap(term='div.po-toaster', scrap_type=enum.ScrapType.CSS_SELECTOR,
                               main_container='body', check_error=False, check_help=False, twebview=True)
 
-    def _wait_toaster(self, position):
+    def _is_expected_toaster(self, toaster, message, support_message, contains):
         """
         [Internal]
 
-        Waits until a visible po-toaster exists at the given position, up to the config time_out.
+        Checks if a po-toaster matches the informed texts. An empty text is not checked.
 
-        :param position: 1-based position of the toaster among the visible toasters, in DOM order.
-        :type position: int
-        :return: The toaster found.
+        :param toaster: The toaster element (div.po-toaster).
+        :type toaster: bs4.element.Tag
+        :param message: Message expected. If empty, the message is not checked.
+        :type message: str
+        :param support_message: Support message expected. If empty, the support message is not checked.
+        :type support_message: str
+        :param contains: If True, the found text only needs to contain the expected text.
+        :type contains: bool
+        :return: True if every informed text matches.
+        :rtype: bool
+        """
+        if message and not self._toaster_text_matches(message, self._get_toaster_message(toaster), contains):
+            return False
+
+        if support_message and not self._toaster_text_matches(support_message, self._get_toaster_support_message(toaster), contains):
+            return False
+
+        return True
+
+    def _wait_toaster(self, message, support_message, contains):
+        """
+        [Internal]
+
+        Waits, up to the config time_out, until a visible po-toaster matches the informed texts, in any
+        position. Toasters with other texts are ignored while it waits. If none matches, logs the error.
+
+        :param message: Message expected. If empty, the message is not checked.
+        :type message: str
+        :param support_message: Support message expected. If empty, the support message is not checked.
+        :type support_message: str
+        :param contains: If True, the found text only needs to contain the expected text.
+        :type contains: bool
+        :return: The first toaster, in DOM order, that matches the texts.
         :rtype: bs4.element.Tag
         """
         toaster = None
+        toasters = []
         endtime = time.time() + self.config.time_out
 
         while time.time() < endtime and not toaster:
             # The page is scraped again at each turn, so no reference to a previous element is kept.
-            toasters = self._get_visible_toasters()
+            # A toaster with other texts does not stop the wait: the expected one may still appear.
+            toasters = self._get_visible_toasters() or []
+            toaster = next(iter(filter(lambda x: self._is_expected_toaster(x, message, support_message, contains), toasters)), None)
 
-            if toasters and len(toasters) >= position:
-                toaster = toasters[position - 1]
-            else:
+            if not toaster:
                 time.sleep(0.5)
 
         if not toaster:
-            self.log_error(f"Toaster not found at position {position}")
+            self._log_toaster_mismatch(message, support_message, contains, toasters)
 
         return toaster
+
+    def _log_toaster_mismatch(self, message, support_message, contains, toasters):
+        """
+        [Internal]
+
+        Logs the error for the end of the wait, when no toaster matched the informed texts. The error is
+        chosen from the toasters of the last scrape: none on screen, message differs or support message differs.
+
+        :param message: Message expected. If empty, only the support message was informed.
+        :type message: str
+        :param support_message: Support message expected.
+        :type support_message: str
+        :param contains: If True, the found text only needed to contain the expected text.
+        :type contains: bool
+        :param toasters: The visible toasters of the last scrape.
+        :type toasters: list of bs4.element.Tag
+        """
+        if not toasters:
+            self.log_error(f"Toaster not found: '{self._toaster_log_text(message or support_message)}'")
+
+        elif message:
+            same_message = next(iter(filter(lambda x: self._toaster_text_matches(message, self._get_toaster_message(x), contains), toasters)), None)
+
+            if same_message:
+                # The message is on screen, so what differs is the support message.
+                found = self._get_toaster_support_message(same_message)
+                self.log_error(f"Toaster support message doesn't match. Expected: '{self._toaster_log_text(support_message)}'. "
+                               f"Found: '{self._toaster_log_text(found)}'")
+            else:
+                found = self._get_toaster_message(toasters[0])
+                self.log_error(f"Toaster message doesn't match. Expected: '{self._toaster_log_text(message)}'. "
+                               f"Found: '{self._toaster_log_text(found)}'")
+
+        else:
+            found = self._get_toaster_support_message(toasters[0])
+            self.log_error(f"Toaster support message doesn't match. Expected: '{self._toaster_log_text(support_message)}'. "
+                           f"Found: '{self._toaster_log_text(found)}'")
 
     def _get_toaster_message(self, toaster):
         """
@@ -8388,23 +8456,25 @@ class PouiInternal(Base):
         if not clicked:
             self.log_error("Couldn't click on toaster action button")
 
-    def _close_toaster(self, toaster, message):
+    def _close_toaster(self, toaster):
         """
         [Internal]
 
         Clicks on the close button of a po-toaster until that toaster is no longer visible,
-        up to the config time_out. Only the toaster that was checked is closed.
+        up to the config time_out. Only the toaster that was checked is closed: its message and
+        support message are read from the toaster itself and kept to recognize it on each turn.
 
         :param toaster: The toaster element (div.po-toaster) that was checked.
         :type toaster: bs4.element.Tag
-        :param message: Message of the toaster that was checked.
-        :type message: str
         """
         if not toaster.select_one('.po-toaster-close button'):
             self.log_error("Toaster close button not found")
 
         toaster_xpath = xpath_soup(toaster)
-        expected = self._toaster_normalize(message)
+        message = self._get_toaster_message(toaster)
+        support = self._get_toaster_support_message(toaster)
+        # Both texts are kept, even the one the caller did not inform, to tell this toaster from another one.
+        expected = (self._toaster_normalize(message), self._toaster_normalize(support))
         closed = False
         endtime = time.time() + self.config.time_out
 
@@ -8412,9 +8482,10 @@ class PouiInternal(Base):
             # The page is scraped again at each turn, so a re-render does not leave a stale reference.
             current = next(iter(filter(lambda x: xpath_soup(x) == toaster_xpath, self._get_visible_toasters() or [])), None)
 
-            if not current or self._toaster_normalize(self._get_toaster_message(current)) != expected:
-                # Gone or hidden: what is on screen is what counts. A different message at the same
-                # XPath means another toaster took the place of the closed one, so it is never clicked.
+            if not current or (self._toaster_normalize(self._get_toaster_message(current)),
+                               self._toaster_normalize(self._get_toaster_support_message(current))) != expected:
+                # Gone or hidden: what is on screen is what counts. Other texts at the same
+                # XPath mean another toaster took the place of the closed one, so it is never clicked.
                 closed = True
             else:
                 close_button = current.select_one('.po-toaster-close button')
@@ -8428,62 +8499,48 @@ class PouiInternal(Base):
                     closed = True
 
         if not closed:
-            self.log_error(f"Couldn't close the toaster message: '{self._toaster_log_text(message)}'")
+            self.log_error(f"Couldn't close the toaster message: '{self._toaster_log_text(message or support)}'")
         else:
             logger().info("Toaster closed.")
 
     def check_toaster(self, message: str = '', support_message: str = '', contains: bool = False,
-                      position: int = 1, click_action: bool = False, click_close: bool = False):
+                      click_action: bool = False, click_close: bool = False):
         """
         [Internal]
 
-        Waits for a visible po-toaster at the given position and checks its message and, if informed,
-        its support message. Optionally clicks on its action button or closes it.
+        Waits for a visible po-toaster whose informed texts match, wherever it is on the screen, and
+        optionally clicks on its action button or closes it. At least one of message and support_message
+        must be informed; the one left empty is not checked.
 
-        :param message: Toaster message expected.
+        :param message: Toaster message expected. If empty, it is not checked. - **Default:** ''
         :type message: str
         :param support_message: Toaster support message expected. If empty, it is not checked. - **Default:** ''
         :type support_message: str
         :param contains: If True, the found text only needs to contain the expected text. - **Default:** False
         :type contains: bool
-        :param position: 1-based position of the toaster among the visible toasters, in DOM order. - **Default:** 1
-        :type position: int
         :param click_action: Clicks on the toaster action button. - **Default:** False
         :type click_action: bool
         :param click_close: Clicks on the toaster close button until the toaster disappears. - **Default:** False
         :type click_close: bool
         """
-        logger().info(f"Checking toaster message '{message}'...")
+        if message:
+            logger().info(f"Checking toaster message '{message}'...")
+        else:
+            logger().info(f"Checking toaster support message '{support_message}'...")
 
         # Validations come before any wait or click.
-        if not message:
-            self.log_error("message is required")
-
-        if position < 1:
-            self.log_error("position must be 1 or greater")
+        if not message and not support_message:
+            self.log_error("message or support_message is required")
 
         if click_action and click_close:
             self.log_error("click_action and click_close can't be used together")
 
-        toaster = self._wait_toaster(position)
-
-        found_message = self._get_toaster_message(toaster)
-
-        if not self._toaster_text_matches(message, found_message, contains):
-            self.log_error(f"Toaster message doesn't match. Expected: '{self._toaster_log_text(message)}'. "
-                           f"Found: '{self._toaster_log_text(found_message)}'")
-
-        if support_message:
-            found_support = self._get_toaster_support_message(toaster)
-
-            if not self._toaster_text_matches(support_message, found_support, contains):
-                self.log_error(f"Toaster support message doesn't match. Expected: '{self._toaster_log_text(support_message)}'. "
-                               f"Found: '{self._toaster_log_text(found_support)}'")
+        toaster = self._wait_toaster(message, support_message, contains)
 
         logger().info("Toaster checked!")
 
-        # Clicks only after both texts were checked.
+        # Clicks only after the expected toaster was found.
         if click_action:
             self._click_toaster_action(toaster)
         elif click_close:
-            self._close_toaster(toaster, found_message)
+            self._close_toaster(toaster)
