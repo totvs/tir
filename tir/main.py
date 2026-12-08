@@ -610,7 +610,7 @@ class Webapp():
         :type identifier: str
         :param index: Whether the key is an index or not. - **Default:** False
         :type index: bool
-        :param column: The search column to be chosen on the search dropdown. - **Default:** None
+        :param column: The search column to be chosen on the search dropdown. Case and spaces are ignored, and the "*" of the column header can be omitted. - **Default:** None
         :type column: str
         :param filters: List of dictionaries to apply browse filters before searching.
          Each dictionary key must be the field label and its value must be the filter value.
