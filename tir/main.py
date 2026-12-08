@@ -72,6 +72,7 @@ class Webapp():
 
         subscribe('webapp.close_warning_screen', self.__webapp.close_warning_screen)
         subscribe('webapp.close_coin_screen', self.__webapp.close_coin_screen)
+        subscribe('webapp.close_news_screen', self.__webapp.close_news_screen)
 
     def AddParameter(self, parameter, branch, portuguese_value="", english_value="", spanish_value=""):
         """
