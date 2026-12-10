@@ -11599,15 +11599,24 @@ class WebappInternal(Base):
             return False
 
         try:
-            is_on_top = bool(self.driver.execute_script("""
+            # No Webapp 26.x o wa-webview da toolbar POUI (app_name=toolbar_*) cobre a janela inteira
+            # (fundo transparente) e alterna o z-index entre 3068 (acima do workspace) e 3016 (abaixo).
+            # Enquanto esta acima, o elementFromPoint devolve a toolbar em vez do botao. Essa camada
+            # nao e um overlay real do botao, entao e ignorada ao procurar o elemento no topo.
+            result = self.driver.execute_script("""
                 const el = arguments[0];
-                if (!el) return false;
+                if (!el) return [false, false];
                 const r = el.getBoundingClientRect();
-                if (r.width === 0 || r.height === 0) return false;
-                const topo = document.elementFromPoint(r.left + r.width/2, r.top + r.height/2);
-                return topo === el || el.contains(topo);
-            """, element_selenium))
-            logger().debug(f"element_is_on_top return: {is_on_top}")
+                if (r.width === 0 || r.height === 0) return [false, false];
+                const isToolbar = n => !!n && n.tagName === 'WA-WEBVIEW'
+                    && /app_name=toolbar_/i.test(n.getAttribute('src') || '');
+                const stack = document.elementsFromPoint(r.left + r.width/2, r.top + r.height/2);
+                const topo = stack.find(n => !isToolbar(n));
+                const ignored = stack.some(isToolbar);
+                return [!!topo && (topo === el || el.contains(topo)), ignored];
+            """, element_selenium)
+            is_on_top, toolbar_ignored = bool(result[0]), bool(result[1])
+            logger().debug(f"element_is_on_top return: {is_on_top}" + (" (toolbar layer ignored)" if toolbar_ignored else ""))
             return is_on_top
         except Exception as e:
             logger().debug(f"element_is_on_top Error: {str(e)}")
