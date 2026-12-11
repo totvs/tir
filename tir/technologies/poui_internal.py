@@ -2533,7 +2533,7 @@ class PouiInternal(Base):
 
             element = None
 
-            element = self.web_scrap(term=string, scrap_type=enum.ScrapType.MIXED, optional_term="po-loading-overlay, span, .po-modal-title, .po-page-header-title", main_container = self.containers_selectors["AllContainers"], check_help=False)
+            element = self.web_scrap(term=string, scrap_type=enum.ScrapType.MIXED, optional_term="po-loading-overlay, span, .po-modal-title, .po-page-header-title, .thf-empty-state-title, .grid-no-data-container h2", main_container = self.containers_selectors["AllContainers"], check_help=False)
 
             if element:
                 return element
@@ -6686,6 +6686,40 @@ class PouiInternal(Base):
             return browse_div
 
 
+    def _clear_browse(self):
+        """
+        [Internal]
+        Cleans the Browse: deselects the table rows, removes the active filters and clears the search input.
+
+        :return: None
+        :rtype: None
+
+        Usage:
+
+        >>> # Calling the method:
+        >>> self._clear_browse()
+        """
+
+        self._po_loading(timeout_appear=10)
+
+        # The condition is evaluated again before each deselection because the
+        # screen can change after the filters are removed and the input is cleared.
+        if not self._is_po_button_inside_kendo_grid(self.language.filters):
+            self._clear_table_selection(table_number=1, selection_type='all')
+
+        # Without kendo-grid only the filter removal is skipped (early return inside it),
+        # the remaining steps must still run.
+        self._remove_filters_from_browse()
+
+        if not self._is_po_button_inside_kendo_grid(self.language.filters):
+            self._clear_table_selection(table_number=1, selection_type='all')
+
+        self._clear_browse_input()
+        self.wait_element(term=self.grid_selectors["grid_containers"], scrap_type=enum.ScrapType.CSS_SELECTOR)
+
+        if not self._is_po_button_inside_kendo_grid(self.language.filters):
+            self._clear_table_selection(table_number=1, selection_type='all')
+
     def _set_browse_filters(self, filters):
         """This method open and apply filters to each field
         [Internal]
@@ -6702,21 +6736,7 @@ class PouiInternal(Base):
         >>> self._set_browse_filters(filters=[{'name': 'John'}])
         """
 
-        self._po_loading()
-
-        if not self._is_po_button_inside_kendo_grid(self.language.filters):
-            self._clear_table_selection(table_number=1, selection_type='all')
-
-        self._remove_filters_from_browse()
-
-        if not self._is_po_button_inside_kendo_grid(self.language.filters):
-            self._clear_table_selection(table_number=1, selection_type='all')
-
-        self._clear_browse_input()
-        self.wait_element(term=self.grid_selectors["grid_containers"], scrap_type=enum.ScrapType.CSS_SELECTOR)
-
-        if not self._is_po_button_inside_kendo_grid(self.language.filters):
-            self._clear_table_selection(table_number=1, selection_type='all')
+        self._clear_browse()
 
         self.click_button(self.language.filters)
 
@@ -6790,23 +6810,48 @@ class PouiInternal(Base):
 
         Selects the first row of the grid by clicking on it.
 
+        When the grid is empty (placeholder row with the ``k-grid-norecords`` class showing the
+        "no data found" message of the filter flow or the "no results found" message of the simple
+        search flow, in the configured language), no row is selected: the method logs the
+        information, returns False and does not raise an error. If the placeholder row does not
+        show one of the expected messages, the default row selection is kept.
+
         :param table_number: Grid position when multiple grids exist on screen. - **Default:** 1
         :type table_number: int
         :return: True if the first row was selected successfully, False otherwise.
         :rtype: bool
+
+        Usage:
+
+        >>> # Poui internal usage:
+        >>> self._select_first_grid_row()
         """
         self._po_loading()
         table = self.return_table(selector=self.grid_selectors["grid_containers"], table_number=table_number)
         if not table:
-            logger().debug("_select_first_grid_row: table not found.")
+            logger().debug("Table not found.")
             return False
 
         rows = table.select("tbody > tr")
         if not rows:
-            logger().debug("_select_first_grid_row: no rows found in the grid.")
+            logger().debug("No rows found in the grid.")
             return False
 
         first_row = next(iter(rows))
+
+        # An empty kendo-grid keeps a placeholder row without radio input.
+        if 'k-grid-norecords' in first_row.get('class', []):
+            row_text = ' '.join(first_row.get_text(' ', strip=True).split())
+            # The filter flow and the simple search flow show different empty-state messages.
+            expected_texts = [text for text in (getattr(self.language, 'no_data_found', ''),
+                                                getattr(self.language, 'no_results_found', '')) if text]
+            found_text = next((text for text in expected_texts if text.lower() in row_text.lower()), None)
+
+            if found_text:
+                logger().info(f"No data found message detected in the grid ('{found_text}'), skipping row selection.")
+                return False
+
+            logger().debug(f"Placeholder row text ('{row_text}') does not match the expected messages ({expected_texts}), keeping the default row selection.")
 
         self.toggle_radio(first_row)
 
@@ -6924,7 +6969,7 @@ class PouiInternal(Base):
             clickable = remove_tag.select_one('.po-tag-wrapper.po-clickable')
             target = clickable if clickable else remove_tag
             self.poui_click(target)
-            self._po_loading()
+            self._po_loading(timeout_appear=10)
             return
 
         # Scenario 2: individual tags with "x" icon (single filter applied)
@@ -6944,7 +6989,7 @@ class PouiInternal(Base):
             for tag in individual_tags:
                 clickable = tag.select_one('.po-tag-remove')
                 self.poui_click(clickable)
-                self._po_loading()
+                self._po_loading(timeout_appear=10)
         else:
             logger().debug("No active filter tags found; skipping filter removal.")
 
@@ -8110,7 +8155,7 @@ class PouiInternal(Base):
                 self.click(selenium_input())
                 selenium_input().clear()
                 self.send_keys(selenium_input(), Keys.ENTER)
-                self._po_loading()
+                self._po_loading(timeout_appear=10)
 
                 current_value = self.get_web_value(selenium_input())
                 if not current_value or not current_value.strip():
@@ -8233,3 +8278,314 @@ class PouiInternal(Base):
         logger().debug(f"Radio input found.")
 
         return radios[position]
+
+    def _toaster_normalize(self, text):
+        """
+        [Internal]
+
+        Normalizes a text for comparison: removes every white space and lowers the case.
+
+        :param text: Text to be normalized. None is handled as an empty text.
+        :type text: str
+        :return: The text without white spaces and in lower case.
+        :rtype: str
+        """
+        return re.sub(r'\s+', '', text or '').lower()
+
+    def _toaster_text_matches(self, expected, found, contains=False):
+        """
+        [Internal]
+
+        Compares the expected and the found toaster texts, ignoring case and white spaces.
+
+        :param expected: Text expected.
+        :type expected: str
+        :param found: Text found in the toaster.
+        :type found: str
+        :param contains: If True, the found text only needs to contain the expected text. - **Default:** False
+        :type contains: bool
+        :return: True if the texts match.
+        :rtype: bool
+        """
+        expected = self._toaster_normalize(expected)
+        found = self._toaster_normalize(found)
+
+        return expected in found if contains else expected == found
+
+    def _toaster_log_text(self, text, limit=30):
+        """
+        [Internal]
+
+        Prepares a toaster text to be shown in an error message: collapses white spaces and
+        cuts the text at the limit, adding '...' only when something was cut.
+
+        :param text: Text to be shown.
+        :type text: str
+        :param limit: Maximum number of characters kept before the '...'. - **Default:** 30
+        :type limit: int
+        :return: The text ready for the log.
+        :rtype: str
+        """
+        text = ' '.join((text or '').split())
+
+        return f"{text[:limit]}..." if len(text) > limit else text
+
+    def _get_visible_toasters(self):
+        """
+        [Internal]
+
+        Scrapes the page and returns the visible po-toaster elements, in DOM order.
+
+        :return: The visible toasters (div.po-toaster).
+        :rtype: list of bs4.element.Tag
+        """
+        # Searched in the whole body: the toaster is a global notification, not tied to the current container.
+        return self.web_scrap(term='div.po-toaster', scrap_type=enum.ScrapType.CSS_SELECTOR,
+                              main_container='body', check_error=False, check_help=False, twebview=True)
+
+    def _is_expected_toaster(self, toaster, message, support_message, contains):
+        """
+        [Internal]
+
+        Checks if a po-toaster matches the informed texts. An empty text is not checked.
+
+        :param toaster: The toaster element (div.po-toaster).
+        :type toaster: bs4.element.Tag
+        :param message: Message expected. If empty, the message is not checked.
+        :type message: str
+        :param support_message: Support message expected. If empty, the support message is not checked.
+        :type support_message: str
+        :param contains: If True, the found text only needs to contain the expected text.
+        :type contains: bool
+        :return: True if every informed text matches.
+        :rtype: bool
+        """
+        if message and not self._toaster_text_matches(message, self._get_toaster_message(toaster), contains):
+            return False
+
+        if support_message and not self._toaster_text_matches(support_message, self._get_toaster_support_message(toaster), contains):
+            return False
+
+        return True
+
+    def _wait_toaster(self, message, support_message, contains):
+        """
+        [Internal]
+
+        Waits, up to the config time_out, until a visible po-toaster matches the informed texts, in any
+        position. Toasters with other texts are ignored while it waits. If none matches, logs the error.
+
+        :param message: Message expected. If empty, the message is not checked.
+        :type message: str
+        :param support_message: Support message expected. If empty, the support message is not checked.
+        :type support_message: str
+        :param contains: If True, the found text only needs to contain the expected text.
+        :type contains: bool
+        :return: The first toaster, in DOM order, that matches the texts.
+        :rtype: bs4.element.Tag
+        """
+        toaster = None
+        toasters = []
+        endtime = time.time() + self.config.time_out
+
+        while time.time() < endtime and not toaster:
+            # The page is scraped again at each turn, so no reference to a previous element is kept.
+            # A toaster with other texts does not stop the wait: the expected one may still appear.
+            toasters = self._get_visible_toasters() or []
+            toaster = next(iter(filter(lambda x: self._is_expected_toaster(x, message, support_message, contains), toasters)), None)
+
+            if not toaster:
+                time.sleep(0.5)
+
+        if not toaster:
+            self._log_toaster_mismatch(message, support_message, contains, toasters)
+
+        return toaster
+
+    def _log_toaster_mismatch(self, message, support_message, contains, toasters):
+        """
+        [Internal]
+
+        Logs the error for the end of the wait, when no toaster matched the informed texts. The error is
+        chosen from the toasters of the last scrape: none on screen, message differs or support message differs.
+
+        :param message: Message expected. If empty, only the support message was informed.
+        :type message: str
+        :param support_message: Support message expected.
+        :type support_message: str
+        :param contains: If True, the found text only needed to contain the expected text.
+        :type contains: bool
+        :param toasters: The visible toasters of the last scrape.
+        :type toasters: list of bs4.element.Tag
+        """
+        if not toasters:
+            self.log_error(f"Toaster not found: '{self._toaster_log_text(message or support_message)}'")
+
+        elif message:
+            same_message = next(iter(filter(lambda x: self._toaster_text_matches(message, self._get_toaster_message(x), contains), toasters)), None)
+
+            if same_message:
+                # The message is on screen, so what differs is the support message.
+                found = self._get_toaster_support_message(same_message)
+                self.log_error(f"Toaster support message doesn't match. Expected: '{self._toaster_log_text(support_message)}'. "
+                               f"Found: '{self._toaster_log_text(found)}'")
+            else:
+                found = self._get_toaster_message(toasters[0])
+                self.log_error(f"Toaster message doesn't match. Expected: '{self._toaster_log_text(message)}'. "
+                               f"Found: '{self._toaster_log_text(found)}'")
+
+        else:
+            found = self._get_toaster_support_message(toasters[0])
+            self.log_error(f"Toaster support message doesn't match. Expected: '{self._toaster_log_text(support_message)}'. "
+                           f"Found: '{self._toaster_log_text(found)}'")
+
+    def _get_toaster_message(self, toaster):
+        """
+        [Internal]
+
+        Gets the main message of a po-toaster, without the support message.
+
+        :param toaster: The toaster element (div.po-toaster).
+        :type toaster: bs4.element.Tag
+        :return: The message text, or an empty text if the toaster has no message.
+        :rtype: str
+        """
+        message_div = toaster.select_one('.po-toaster-message')
+
+        if not message_div:
+            return ''
+
+        # Direct text only: the support message is a child div, so message_div.text would mix both.
+        return ' '.join(message_div.find_all(string=True, recursive=False))
+
+    def _get_toaster_support_message(self, toaster):
+        """
+        [Internal]
+
+        Gets the support message of a po-toaster.
+
+        :param toaster: The toaster element (div.po-toaster).
+        :type toaster: bs4.element.Tag
+        :return: The support message text, or an empty text if the toaster has no support message.
+        :rtype: str
+        """
+        support = toaster.select_one('.po-toaster-support-message')
+
+        return support.get_text() if support else ''
+
+    def _click_toaster_action(self, toaster):
+        """
+        [Internal]
+
+        Clicks on the action button of a po-toaster, whatever its text. Retries until the click is
+        completed or the config time_out is reached. After a completed click it does not click again.
+
+        :param toaster: The toaster element (div.po-toaster).
+        :type toaster: bs4.element.Tag
+        """
+        action_button = toaster.select_one('.po-toaster-action button')
+
+        if not action_button:
+            self.log_error("Toaster action button not found")
+
+        clicked = False
+        endtime = time.time() + self.config.time_out
+
+        while time.time() < endtime and not clicked:
+            element = self.soup_to_selenium(action_button, twebview=True)
+            clicked = bool(element) and self.click(element, click_type=enum.ClickType.SELENIUM)
+
+            if not clicked:
+                time.sleep(0.5)
+
+        if not clicked:
+            self.log_error("Couldn't click on toaster action button")
+
+    def _close_toaster(self, toaster):
+        """
+        [Internal]
+
+        Clicks on the close button of a po-toaster until that toaster is no longer visible,
+        up to the config time_out. Only the toaster that was checked is closed: its message and
+        support message are read from the toaster itself and kept to recognize it on each turn.
+
+        :param toaster: The toaster element (div.po-toaster) that was checked.
+        :type toaster: bs4.element.Tag
+        """
+        if not toaster.select_one('.po-toaster-close button'):
+            self.log_error("Toaster close button not found")
+
+        toaster_xpath = xpath_soup(toaster)
+        message = self._get_toaster_message(toaster)
+        support = self._get_toaster_support_message(toaster)
+        # Both texts are kept, even the one the caller did not inform, to tell this toaster from another one.
+        expected = (self._toaster_normalize(message), self._toaster_normalize(support))
+        closed = False
+        endtime = time.time() + self.config.time_out
+
+        while time.time() < endtime and not closed:
+            # The page is scraped again at each turn, so a re-render does not leave a stale reference.
+            current = next(iter(filter(lambda x: xpath_soup(x) == toaster_xpath, self._get_visible_toasters() or [])), None)
+
+            if not current or (self._toaster_normalize(self._get_toaster_message(current)),
+                               self._toaster_normalize(self._get_toaster_support_message(current))) != expected:
+                # Gone or hidden: what is on screen is what counts. Other texts at the same
+                # XPath mean another toaster took the place of the closed one, so it is never clicked.
+                closed = True
+            else:
+                close_button = current.select_one('.po-toaster-close button')
+                element = self.soup_to_selenium(close_button, twebview=True) if close_button else None
+
+                if element:
+                    self.click(element, click_type=enum.ClickType.SELENIUM)
+                    time.sleep(0.5)
+                else:
+                    # The close button no longer exists, so there is nothing left to click.
+                    closed = True
+
+        if not closed:
+            self.log_error(f"Couldn't close the toaster message: '{self._toaster_log_text(message or support)}'")
+        else:
+            logger().info("Toaster closed.")
+
+    def check_toaster(self, message: str = '', support_message: str = '', contains: bool = False,
+                      click_action: bool = False, click_close: bool = False):
+        """
+        [Internal]
+
+        Waits for a visible po-toaster whose informed texts match, wherever it is on the screen, and
+        optionally clicks on its action button or closes it. At least one of message and support_message
+        must be informed; the one left empty is not checked.
+
+        :param message: Toaster message expected. If empty, it is not checked. - **Default:** ''
+        :type message: str
+        :param support_message: Toaster support message expected. If empty, it is not checked. - **Default:** ''
+        :type support_message: str
+        :param contains: If True, the found text only needs to contain the expected text. - **Default:** False
+        :type contains: bool
+        :param click_action: Clicks on the toaster action button. - **Default:** False
+        :type click_action: bool
+        :param click_close: Clicks on the toaster close button until the toaster disappears. - **Default:** False
+        :type click_close: bool
+        """
+        if message:
+            logger().info(f"Checking toaster message '{message}'...")
+        else:
+            logger().info(f"Checking toaster support message '{support_message}'...")
+
+        # Validations come before any wait or click.
+        if not message and not support_message:
+            self.log_error("message or support_message is required")
+
+        if click_action and click_close:
+            self.log_error("click_action and click_close can't be used together")
+
+        toaster = self._wait_toaster(message, support_message, contains)
+
+        logger().info("Toaster checked!")
+
+        # Clicks only after the expected toaster was found.
+        if click_action:
+            self._click_toaster_action(toaster)
+        elif click_close:
+            self._close_toaster(toaster)
