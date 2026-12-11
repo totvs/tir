@@ -2201,7 +2201,7 @@ class WebappInternal(Base):
         :type identifier: str
         :param index: Whether the key is an index or not. - **Default:** False
         :type index: bool
-        :param column: The search column to be chosen on the search dropdown. - **Default:** None
+        :param column: The search column to be chosen on the search dropdown. Case and spaces are ignored, and the "*" of the column header can be omitted. - **Default:** None
         :type column: str
         :param filters: List of dictionaries to apply browse filters before searching.
          Each dictionary key must be the field label and its value must be the filter value.
@@ -2686,6 +2686,9 @@ class WebappInternal(Base):
 
         Chooses the search key to be used during the search.
 
+        Each column is compared with the screen captions ignoring case and spaces.
+        If no caption matches, the comparison is tried again also ignoring the "*" character.
+
         :param search_column: The search Column to be chosen on the search dropdown
         :type search_column: str
         :param search_elements: Tuple of Search elements
@@ -2734,6 +2737,26 @@ class WebappInternal(Base):
             else:
                 self.log_error("SearchBrowse - Column: couldn't find tab buttons in the columns folder")
 
+        # Comparison layers, tried in order. The second one is only used when the first
+        # finds no caption on screen, so columns that already match keep the same result.
+        layers = [
+            lambda text: text.lower().replace(" ", ""),
+            lambda text: text.lower().replace(" ", "").replace("*", ""),
+        ]
+
+        # Decide once, per informed column, which layer finds it on screen. The same layer
+        # is used to uncheck and to check, so an already checked column is not toggled twice.
+        visible_checkboxes = [x for x in tmenupopup().select(checkbox_term) if x.attrs and 'hidden' not in x.attrs]
+        visible_captions = [x.attrs["caption"] for x in visible_checkboxes]
+
+        item_layers = {}
+        for item in search_column_items:
+            item_layers[item] = next(
+                (layer for layer in layers
+                 if any(layer(caption) == layer(item) for caption in visible_captions)),
+                None
+            )
+
         # Uncheck all checkbox inputs
         checkbox_selected = tmenupopup().select(checkbox_term)
 
@@ -2743,18 +2766,21 @@ class WebappInternal(Base):
         )
         
         for checkbox in checkbox_selected:
-            caption = checkbox.attrs["caption"].lower().replace(" ", "") 
-            if caption not in search_column_items: 
+            caption = checkbox.attrs["caption"]
+            matched = [item for item in search_column_items
+                       if item_layers[item] and item_layers[item](item) == item_layers[item](caption)]
+            if not matched:
                 self.send_action(action=self.click, element=lambda: self.soup_to_selenium(checkbox), click_type=3)
             else:
-                search_column_items = list(filter(lambda col: col != caption, search_column_items))
+                search_column_items = [item for item in search_column_items if item not in matched]
 
         # Check checkbox inputs
         spans = tmenupopup().select(checkbox_term)
         spans = list(filter(lambda x: x.attrs and 'hidden' not in x.attrs, spans))
 
         for item in search_column_items:
-            span = next(iter(list(filter(lambda x: x.attrs and x.attrs['caption'].lower().replace(" ","") == item.lower().replace(" ",""), spans))), None)
+            layer = item_layers[item]
+            span = next(iter(list(filter(lambda x: x.attrs and layer and layer(x.attrs['caption']) == layer(item), spans))), None)
             if not span:
                 self.log_error(f"Couldn't search the column: {item} on screen.")
             
