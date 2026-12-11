@@ -2475,14 +2475,15 @@ class Poui():
 
     def RemoveBrowseFilters(self):
         """
-        Removes all active filters from the THF Browse (kendo-grid) component.
+        Cleans the THF Browse: deselects the table rows, removes all active filters
+        (kendo-grid) and clears the Browse search input.
 
         Usage:
 
         >>> # Call the method:
         >>> oHelper.RemoveBrowseFilters()
         """
-        self.__poui._remove_filters_from_browse()
+        self.__poui._clear_browse()
 
     def ClickLookUpThf(self, label: str, search_value: Union[str, Dict[str, str]], search_column: str = '', position: int = 1) -> None:
         """
