@@ -2533,7 +2533,7 @@ class PouiInternal(Base):
 
             element = None
 
-            element = self.web_scrap(term=string, scrap_type=enum.ScrapType.MIXED, optional_term="po-loading-overlay, span, .po-modal-title, .po-page-header-title", main_container = self.containers_selectors["AllContainers"], check_help=False)
+            element = self.web_scrap(term=string, scrap_type=enum.ScrapType.MIXED, optional_term="po-loading-overlay, span, .po-modal-title, .po-page-header-title, .thf-empty-state-title, .grid-no-data-container h2", main_container = self.containers_selectors["AllContainers"], check_help=False)
 
             if element:
                 return element
@@ -6790,23 +6790,48 @@ class PouiInternal(Base):
 
         Selects the first row of the grid by clicking on it.
 
+        When the grid is empty (placeholder row with the ``k-grid-norecords`` class showing the
+        "no data found" message of the filter flow or the "no results found" message of the simple
+        search flow, in the configured language), no row is selected: the method logs the
+        information, returns False and does not raise an error. If the placeholder row does not
+        show one of the expected messages, the default row selection is kept.
+
         :param table_number: Grid position when multiple grids exist on screen. - **Default:** 1
         :type table_number: int
         :return: True if the first row was selected successfully, False otherwise.
         :rtype: bool
+
+        Usage:
+
+        >>> # Poui internal usage:
+        >>> self._select_first_grid_row()
         """
         self._po_loading()
         table = self.return_table(selector=self.grid_selectors["grid_containers"], table_number=table_number)
         if not table:
-            logger().debug("_select_first_grid_row: table not found.")
+            logger().debug("Table not found.")
             return False
 
         rows = table.select("tbody > tr")
         if not rows:
-            logger().debug("_select_first_grid_row: no rows found in the grid.")
+            logger().debug("No rows found in the grid.")
             return False
 
         first_row = next(iter(rows))
+
+        # An empty kendo-grid keeps a placeholder row without radio input.
+        if 'k-grid-norecords' in first_row.get('class', []):
+            row_text = ' '.join(first_row.get_text(' ', strip=True).split())
+            # The filter flow and the simple search flow show different empty-state messages.
+            expected_texts = [text for text in (getattr(self.language, 'no_data_found', ''),
+                                                getattr(self.language, 'no_results_found', '')) if text]
+            found_text = next((text for text in expected_texts if text.lower() in row_text.lower()), None)
+
+            if found_text:
+                logger().info(f"No data found message detected in the grid ('{found_text}'), skipping row selection.")
+                return False
+
+            logger().debug(f"Placeholder row text ('{row_text}') does not match the expected messages ({expected_texts}), keeping the default row selection.")
 
         self.toggle_radio(first_row)
 

@@ -110,6 +110,8 @@ class LanguagePack:
 
         self.module = languagepack["Module"]
         self.change_module = languagepack["Change Module"]
+        self.no_data_found = languagepack["No Data Found"]
+        self.no_results_found = languagepack["No Results Found"]
         
         self.messages = Messages(languagepack)
 
@@ -227,7 +229,9 @@ class LanguagePack:
             "Perform Advanced Search":"Perform Advanced Search.",
             "Select":"Select",
             "Module":"Module",
-            "Change Module":"Change module"
+            "Change Module":"Change module",
+            "No Data Found":"No data found",
+            "No Results Found":"No results found"
         }
 
         brazilian_portuguese = {
@@ -342,7 +346,9 @@ class LanguagePack:
             "Perform Advanced Search":"Fazer busca avançada.",
             "Select":"Selecionar",
             "Module":"Módulo",
-            "Change Module":"Alterar módulo"
+            "Change Module":"Alterar módulo",
+            "No Data Found":"Nenhum dado encontrado",
+            "No Results Found":"Nenhum resultado encontrado"
         }
         spanish = {
             "User": "Usuário",
@@ -455,7 +461,9 @@ class LanguagePack:
             "Perform Advanced Search":"Realizar búsqueda avanzada.",
             "Select":"Seleccionar",
             "Module":"Módulo",
-            "Change Module":"Cambiar módulo"
+            "Change Module":"Cambiar módulo",
+            "No Data Found":"No se encontraron datos",
+            "No Results Found":"No se encontraron resultados"
         }
         russian = {
             "User": "Пользователь",
@@ -571,7 +579,9 @@ class LanguagePack:
             "Perform Advanced Search":"Выполните расширенный поиск.",
             "Select":"Выбирать",
             "Module":"Модуль",
-            "Change Module":"Модуль изменений"
+            "Change Module":"Модуль изменений",
+            "No Data Found":"Данные не найдены",
+            "No Results Found":"Результаты не найдены"
         }
 
         if language.lower() == "en-us":
