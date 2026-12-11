@@ -6686,6 +6686,40 @@ class PouiInternal(Base):
             return browse_div
 
 
+    def _clear_browse(self):
+        """
+        [Internal]
+        Cleans the Browse: deselects the table rows, removes the active filters and clears the search input.
+
+        :return: None
+        :rtype: None
+
+        Usage:
+
+        >>> # Calling the method:
+        >>> self._clear_browse()
+        """
+
+        self._po_loading(timeout_appear=10)
+
+        # The condition is evaluated again before each deselection because the
+        # screen can change after the filters are removed and the input is cleared.
+        if not self._is_po_button_inside_kendo_grid(self.language.filters):
+            self._clear_table_selection(table_number=1, selection_type='all')
+
+        # Without kendo-grid only the filter removal is skipped (early return inside it),
+        # the remaining steps must still run.
+        self._remove_filters_from_browse()
+
+        if not self._is_po_button_inside_kendo_grid(self.language.filters):
+            self._clear_table_selection(table_number=1, selection_type='all')
+
+        self._clear_browse_input()
+        self.wait_element(term=self.grid_selectors["grid_containers"], scrap_type=enum.ScrapType.CSS_SELECTOR)
+
+        if not self._is_po_button_inside_kendo_grid(self.language.filters):
+            self._clear_table_selection(table_number=1, selection_type='all')
+
     def _set_browse_filters(self, filters):
         """This method open and apply filters to each field
         [Internal]
@@ -6702,21 +6736,7 @@ class PouiInternal(Base):
         >>> self._set_browse_filters(filters=[{'name': 'John'}])
         """
 
-        self._po_loading()
-
-        if not self._is_po_button_inside_kendo_grid(self.language.filters):
-            self._clear_table_selection(table_number=1, selection_type='all')
-
-        self._remove_filters_from_browse()
-
-        if not self._is_po_button_inside_kendo_grid(self.language.filters):
-            self._clear_table_selection(table_number=1, selection_type='all')
-
-        self._clear_browse_input()
-        self.wait_element(term=self.grid_selectors["grid_containers"], scrap_type=enum.ScrapType.CSS_SELECTOR)
-
-        if not self._is_po_button_inside_kendo_grid(self.language.filters):
-            self._clear_table_selection(table_number=1, selection_type='all')
+        self._clear_browse()
 
         self.click_button(self.language.filters)
 
@@ -6949,7 +6969,7 @@ class PouiInternal(Base):
             clickable = remove_tag.select_one('.po-tag-wrapper.po-clickable')
             target = clickable if clickable else remove_tag
             self.poui_click(target)
-            self._po_loading()
+            self._po_loading(timeout_appear=10)
             return
 
         # Scenario 2: individual tags with "x" icon (single filter applied)
@@ -6969,7 +6989,7 @@ class PouiInternal(Base):
             for tag in individual_tags:
                 clickable = tag.select_one('.po-tag-remove')
                 self.poui_click(clickable)
-                self._po_loading()
+                self._po_loading(timeout_appear=10)
         else:
             logger().debug("No active filter tags found; skipping filter removal.")
 
@@ -8135,7 +8155,7 @@ class PouiInternal(Base):
                 self.click(selenium_input())
                 selenium_input().clear()
                 self.send_keys(selenium_input(), Keys.ENTER)
-                self._po_loading()
+                self._po_loading(timeout_appear=10)
 
                 current_value = self.get_web_value(selenium_input())
                 if not current_value or not current_value.strip():
