@@ -4272,9 +4272,18 @@ class PouiInternal(Base):
                                 if candidates > 1:
                                     logger().warning(f"Field {field}: value {value} matched {candidates} options by {match_name}. Using the first one: {chosen_text}")
                                 # The index is used because equal texts would always select the first option.
-                                combo.select_by_index(index)
-                                current_option = self.return_selected_combo_value(select_bs, shadow_root=False)
-                                success = current_option == chosen_text
+                                try:
+                                    # Centering avoids the fixed header of the filter panel covering the select, which the default scroll (top alignment) does not.
+                                    self.driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", combo._el)
+                                except Exception as error:
+                                    logger().debug(f"Field {field}: couldn't scroll the select into view: {type(error).__name__}")
+                                try:
+                                    combo.select_by_index(index)
+                                    current_option = self.return_selected_combo_value(select_bs, shadow_root=False)
+                                    success = current_option == chosen_text
+                                except (ElementClickInterceptedException, StaleElementReferenceException) as error:
+                                    # Leaves success as False so the loop tries again until time_out.
+                                    logger().debug(f"Field {field}: select click not performed ({type(error).__name__}). Trying again")
                                 if success:
                                     logger().info(f"Field {field}: value {value} matched by {match_name}. Selected option: {chosen_text}")
 
@@ -4335,8 +4344,25 @@ class PouiInternal(Base):
         # An option is shown when it has neither the hidden attribute nor display none.
         is_visible = lambda option: not option.has_attr('hidden') and \
             'display:none' not in (option.get('style') or '').replace(' ', '').lower()
-        click_element = lambda element: self.click(self.soup_to_selenium(element, twebview=True),
-                                                   click_type=enum.ClickType.SELENIUM)
+        def click_element(element):
+            click_endtime = time.time() + self.config.time_out
+
+            while time.time() < click_endtime:
+                try:
+                    selenium_element = self.soup_to_selenium(element, twebview=True)
+                    if self.click(selenium_element, click_type=enum.ClickType.SELENIUM) is not False:
+                        return True
+
+                    # Base.click scrolls the element to the top, which can leave it under the fixed header of the
+                    # filter panel and make the click fail. So the element is centered and clicked here.
+                    self.driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", selenium_element)
+                    selenium_element.click()
+                    return True
+                except Exception as error:
+                    logger().debug(f"Field {field}: click not performed ({type(error).__name__}). Trying again")
+                    time.sleep(0.3)
+
+            return False
 
         def read_state():
             # The DOM is read again on every call because the framework recreates the component.
@@ -4617,8 +4643,17 @@ class PouiInternal(Base):
 
             input_field = multiselect.select_one('div.po-multiselect-input')
             if input_field is not None and not clicked:
-                self.click(self.soup_to_selenium(input_field, twebview=True), click_type=enum.ClickType.SELENIUM)
-                clicked = True
+                try:
+                    input_element = self.soup_to_selenium(input_field, twebview=True)
+                    if self.click(input_element, click_type=enum.ClickType.SELENIUM) is False:
+                        # Base.click scrolls the field to the top, which can leave it under the fixed header of the
+                        # filter panel and make the click fail. So the field is centered and clicked here.
+                        self.driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", input_element)
+                        input_element.click()
+                    # The flag is set only after a click that happened, so the next pass tries again otherwise.
+                    clicked = True
+                except Exception as error:
+                    logger().debug(f"Field {field}: click not performed ({type(error).__name__}). Trying again")
 
             time.sleep(0.3)
 
