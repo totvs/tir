@@ -6686,10 +6686,15 @@ class PouiInternal(Base):
             return browse_div
 
 
-    def _clear_browse(self):
+    def _clear_browse(self, require_grid=True):
         """
         [Internal]
         Cleans the Browse: deselects the table rows, removes the active filters and clears the search input.
+
+        :param require_grid: If False and no po-table/kendo-grid is found within config.time_out / 3,
+            logs a warning and returns without cleaning, instead of failing the test case.
+        :type require_grid: bool
+            - **Default:** True
 
         :return: None
         :rtype: None
@@ -6698,9 +6703,23 @@ class PouiInternal(Base):
 
         >>> # Calling the method:
         >>> self._clear_browse()
+        >>> self._clear_browse(require_grid=False)
         """
 
         self._po_loading(timeout_appear=10)
+
+        if not require_grid:
+            found = self.wait_element_timeout(
+                term=self.grid_selectors["grid_containers"],
+                scrap_type=enum.ScrapType.CSS_SELECTOR,
+                timeout=self.config.time_out / 3,
+                main_container='body',
+                check_error=False,
+                twebview=True,
+            )
+            if not found:
+                logger().warning("No po-table/kendo-grid found; skipping browse cleanup.")
+                return
 
         # The condition is evaluated again before each deselection because the
         # screen can change after the filters are removed and the input is cleared.

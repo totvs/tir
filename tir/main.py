@@ -2479,12 +2479,16 @@ class Poui():
         Cleans the THF Browse: deselects the table rows, removes all active filters
         (kendo-grid) and clears the Browse search input.
 
+        If no po-table/kendo-grid is found on the screen (e.g. a classic Webapp
+        Browse), a warning is logged and the method returns, without failing the
+        test case.
+
         Usage:
 
         >>> # Call the method:
         >>> oHelper.RemoveBrowseFilters()
         """
-        self.__poui._clear_browse()
+        self.__poui._clear_browse(require_grid=False)
 
     def ClickLookUpThf(self, label: str, search_value: Union[str, Dict[str, str]], search_column: str = '', position: int = 1) -> None:
         """
