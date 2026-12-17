@@ -4262,30 +4262,20 @@ class PouiInternal(Base):
                     if select_bs:
                         combo = self.return_combo_object(select_bs, shadow_root=False)
                         if combo is not None:
-                            options = [(option.text, option.is_enabled()) for option in combo.options]
-                            match = self._match_option(value, options)
-
-                            if match:
-                                level, index, candidates = match
-                                chosen_text = options[index][0]
-                                match_name = 'exact match' if level == 'exact' else 'starts with'
-                                if candidates > 1:
-                                    logger().warning(f"Field {field}: value {value} matched {candidates} options by {match_name}. Using the first one: {chosen_text}")
-                                # The index is used because equal texts would always select the first option.
-                                try:
-                                    # Centering avoids the fixed header of the filter panel covering the select, which the default scroll (top alignment) does not.
-                                    self.driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", combo._el)
-                                except Exception as error:
-                                    logger().debug(f"Field {field}: couldn't scroll the select into view: {type(error).__name__}")
-                                try:
-                                    combo.select_by_index(index)
+                            try:
+                                # Centering avoids the fixed header of the filter panel covering the select.
+                                self.driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", combo._el)
+                                # select_combo picks the equal text first, then the one that starts with the value,
+                                # and returns the text of the chosen option (None if nothing matches).
+                                chosen_text = self.select_combo(combo, value, shadow_root=False)
+                                if chosen_text:
                                     current_option = self.return_selected_combo_value(select_bs, shadow_root=False)
                                     success = current_option == chosen_text
-                                except (ElementClickInterceptedException, StaleElementReferenceException) as error:
-                                    # Leaves success as False so the loop tries again until time_out.
-                                    logger().debug(f"Field {field}: select click not performed ({type(error).__name__}). Trying again")
-                                if success:
-                                    logger().info(f"Field {field}: value {value} matched by {match_name}. Selected option: {chosen_text}")
+                            except (ElementClickInterceptedException, StaleElementReferenceException) as error:
+                                # Leaves success as False so the loop tries again until time_out.
+                                logger().debug(f"Field {field}: select click not performed ({type(error).__name__}). Trying again")
+                            if success:
+                                logger().info(f"Field {field}: value {value} selected option: {chosen_text}")
 
             if not success:
                 # Avoids spinning on the DOM while the options are not ready or the selection did not stick.
