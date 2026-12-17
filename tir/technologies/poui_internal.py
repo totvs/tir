@@ -4146,12 +4146,98 @@ class PouiInternal(Base):
 
         logger().info("Loading finished!")
         
+    @staticmethod
+    def _match_option(value, options):
+        """
+        [Internal]
+
+        Chooses an option for a value: equal text first, then text that starts with the value.
+        Only enabled options are considered.
+
+        :param value: Value informed by the script.
+        :type value: str
+        :param options: Options as (text, enabled) tuples, in screen order.
+        :type options: list[tuple[str, bool]]
+        :return: (level, index, candidates), where level is 'exact' or 'starts_with', index is the
+                 position in `options` of the first candidate and candidates is how many options
+                 matched at that level. None if no enabled option matches.
+        :rtype: tuple or None
+
+        Usage:
+
+        >>> PouiInternal._match_option('D MG 01', [('Filial', False), ('D MG 01 -Filial BELO HOR', True)])
+        ('starts_with', 1, 1)
+        """
+        # Options and values are compared without edge spaces and case.
+        normalize = lambda text: str(text).strip().lower()
+        wanted = normalize(value)
+        enabled = [(index, normalize(text))
+                   for index, (text, is_enabled) in enumerate(options) if is_enabled]
+
+        for level, test in (('exact', lambda text: text == wanted),
+                            ('starts_with', lambda text: text.startswith(wanted))):
+            candidates = [index for index, text in enabled if test(text)]
+            if candidates:
+                return level, candidates[0], len(candidates)
+
+        return None
+
+    @staticmethod
+    def _multiselect_param_error(field, value, select_all):
+        """
+        [Internal]
+
+        Validates the value/select_all combination of a multiselect call.
+
+        :param field: Visible label of the multiselect.
+        :type field: str
+        :param value: Option text or list of option texts.
+        :type value: str or list
+        :param select_all: Whether all options were requested.
+        :type select_all: bool
+        :return: The error message, or None when the combination is valid.
+        :rtype: str or None
+
+        Usage:
+
+        >>> PouiInternal._multiselect_param_error('Filial', ['D MG 01', ' '], False)
+        "Couldn't select options of multiselect 'Filial': inform 'value' or set 'select_all' to True."
+        """
+        items = value if isinstance(value, list) else [value]
+        blanks = [not str(item).strip() for item in items]
+
+        if select_all:
+            if blanks and not all(blanks):
+                return f"Couldn't select options of multiselect '{field}': 'select_all' can't be used together with 'value'."
+            return None
+
+        if not blanks or any(blanks):
+            return f"Couldn't select options of multiselect '{field}': inform 'value' or set 'select_all' to True."
+
+        return None
+
     def click_select(self, field, value, position):
         """
-        
+        [Internal]
+
+        Selects an option of a POUI select component.
+        The option is chosen by equal text first, then by text that starts with the value.
+        Only enabled options are considered and the selection is checked against the chosen option text.
+
         :param field: Combo text title that you want to click.
+        :type field: str
         :param value: Value that you want to select in Combo.
+        :type value: str
         :param position: Position which element is located. - **Default:** 1
+        :type position: int
+
+        :return: None
+        :rtype: None
+
+        Usage:
+
+        >>> # Calling the method:
+        >>> self.click_select('Filial', 'D MG 01', 1)
         """
 
         main_element = None
@@ -4174,13 +4260,437 @@ class PouiInternal(Base):
                     self.switch_to_iframe()
                     select_bs = select_element_filtred.find_next('select')
                     if select_bs:
-                        self.select_combo(select_bs, value, shadow_root=False)
-                        current_option = self.return_selected_combo_value(select_bs, shadow_root=False)
-                        success = current_option == value
+                        combo = self.return_combo_object(select_bs, shadow_root=False)
+                        if combo is not None:
+                            try:
+                                # Centering avoids the fixed header of the filter panel covering the select.
+                                self.driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", combo._el)
+                                # select_combo picks the equal text first, then the one that starts with the value,
+                                # and returns the text of the chosen option (None if nothing matches).
+                                chosen_text = self.select_combo(combo, value, shadow_root=False)
+                                if chosen_text:
+                                    current_option = self.return_selected_combo_value(select_bs, shadow_root=False)
+                                    success = current_option == chosen_text
+                            except (ElementClickInterceptedException, StaleElementReferenceException) as error:
+                                # Leaves success as False so the loop tries again until time_out.
+                                logger().debug(f"Field {field}: select click not performed ({type(error).__name__}). Trying again")
+                            if success:
+                                logger().info(f"Field {field}: value {value} selected option: {chosen_text}")
+
+            if not success:
+                # Avoids spinning on the DOM while the options are not ready or the selection did not stick.
+                time.sleep(0.3)
 
         if not success:
             self.log_error(f"Couldn't set {field}. Please check it")
 
+
+    def click_multiselect(self, field, value, position, select_all):
+        """
+        [Internal]
+
+        Handles a POUI multiselect component.
+        https://po-ui.io/documentation/po-multiselect
+
+        The parameters are validated before any click. The field is located by its label and the options
+        list is opened by clicking on the field. Previous selections are removed once, before the first
+        value. Each value is typed in the search field and its option is chosen by equal text first, then
+        by text that starts with the value, among the visible and enabled options. At the end the search
+        field is emptied, the marked options are compared with the expected ones and the list is closed.
+
+        :param field: Visible label of the multiselect.
+        :type field: str
+        :param value: Option text or list of option texts.
+        :type value: str or list[str]
+        :param position: Position of the multiselect when more than one has the same label.
+        :type position: int
+        :param select_all: Whether all options were requested.
+        :type select_all: bool
+
+        :return: None
+        :rtype: None
+
+        Usage:
+
+        >>> # Calling the method:
+        >>> self.click_multiselect('Filial', ['D MG 01', 'D MG 02'], 1, False)
+        """
+        error_message = self._multiselect_param_error(field, value, select_all)
+        if error_message:
+            self.log_error(error_message)
+            return
+
+        values = [str(item) for item in value] if isinstance(value, list) else [str(value)]
+        logger().info(f"Clicking on Multiselect: {field}. Values: {values}. Select all: {select_all}")
+
+        if not self._set_multiselect_list_visibility(field, position, opened=True):
+            return
+
+        if not self._clear_multiselect_search(field, position):
+            return
+
+        normalize = lambda text: str(text).strip().lower()
+        option_text = lambda option: (option.select_one('span.po-item-list__label') or option).text.strip()
+        # An option is shown when it has neither the hidden attribute nor display none.
+        is_visible = lambda option: not option.has_attr('hidden') and \
+            'display:none' not in (option.get('style') or '').replace(' ', '').lower()
+        def click_element(element):
+            click_endtime = time.time() + self.config.time_out
+
+            while time.time() < click_endtime:
+                try:
+                    selenium_element = self.soup_to_selenium(element, twebview=True)
+                    if self.click(selenium_element, click_type=enum.ClickType.SELENIUM) is not False:
+                        return True
+
+                    # Base.click scrolls the element to the top, which can leave it under the fixed header of the
+                    # filter panel and make the click fail. So the element is centered and clicked here.
+                    self.driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", selenium_element)
+                    selenium_element.click()
+                    return True
+                except Exception as error:
+                    logger().debug(f"Field {field}: click not performed ({type(error).__name__}). Trying again")
+                    time.sleep(0.3)
+
+            return False
+
+        def read_state():
+            # The DOM is read again on every call because the framework recreates the component.
+            # The "Select all" item is located by its attribute and never by its displayed text.
+            multiselect = self._get_multiselect(field, position)
+            if multiselect is None:
+                return None
+
+            item = multiselect.select_one('li[cdkoption=selectAll]')
+            label = item.select_one('span.po-item-list__label') if item is not None else None
+            options = multiselect.select('li[role=option]:not([cdkoption])')
+
+            return {
+                'item': item,
+                'checked': item.get('aria-checked') if item is not None else None,
+                'text': label.text.strip() if label is not None else '',
+                'options': options,
+                'marked': [option for option in options if option.get('aria-selected') == 'true']
+            }
+
+        state = read_state()
+        if state is None:
+            return
+
+        # Only a string equal to the item text counts as a request (case and edge spaces are ignored).
+        select_all_requested = select_all or \
+            (state['item'] is not None and isinstance(value, str) and
+             normalize(value) == normalize(state['text']))
+
+        if select_all_requested:
+            # Select all: the item is clicked only when it is not checked, because a click on a checked
+            # item removes every selection.
+            if not self._clear_multiselect_search(field, position):
+                return
+
+            endtime = time.time() + self.config.time_out
+            clicked = False
+            all_marked = False
+
+            while not all_marked and time.time() < endtime:
+                state = read_state()
+                if state is None:
+                    return
+
+                if state['item'] is None:
+                    break
+
+                if state['checked'] == 'true':
+                    all_marked = bool(state['options']) and len(state['marked']) == len(state['options'])
+                elif not clicked:
+                    click_element(state['item'])
+                    clicked = True
+
+                if not all_marked:
+                    time.sleep(0.3)
+
+            if not all_marked:
+                self.log_error(f"Couldn't select all options of multiselect '{field}'.")
+                return
+
+            logger().info(f"Field {field}: Select all used.")
+        else:
+            # Initial cleanup, once per call: the "Select all" item state is read before each click and the
+            # next click only happens after the state changes ("false" needs no click, "true" needs one,
+            # "mixed" needs two).
+            endtime = time.time() + self.config.time_out
+            cleaned = False
+
+            while not cleaned and time.time() < endtime:
+                state = read_state()
+                if state is None:
+                    return
+
+                if not state['marked']:
+                    cleaned = True
+                    continue
+
+                if state['item'] is None:
+                    break
+
+                previous_checked = state['checked']
+                click_element(state['item'])
+
+                while time.time() < endtime:
+                    current = read_state()
+                    if current is None:
+                        return
+                    if current['checked'] != previous_checked:
+                        break
+                    time.sleep(0.3)
+
+            if not cleaned:
+                self.log_error(f"Couldn't remove the previous selections of multiselect '{field}'.")
+                return
+
+            # Values: each one is typed in the search field and its option is chosen among the visible ones.
+            chosen_texts = []
+
+            for item in values:
+                visible = None
+
+                # Each helper logs its own error, so a failure here must stop the flow without a second error.
+                if not self._clear_multiselect_search(field, position):
+                    return
+
+                multiselect = self._get_multiselect(field, position)
+                if multiselect is None:
+                    return
+
+                search_field = multiselect.select_one('input.po-listbox-search-input')
+                if search_field is None:
+                    self.log_error(f"Couldn't find the search field of multiselect '{field}'.")
+                    return
+
+                self.soup_to_selenium(search_field, twebview=True).send_keys(item)
+                endtime = time.time() + self.config.time_out
+
+                # Wait until the list is filtered: the field holds the typed text and every visible
+                # option starts with it.
+                while visible is None and time.time() < endtime:
+                    multiselect = self._get_multiselect(field, position)
+                    search_field = multiselect.select_one('input.po-listbox-search-input') if multiselect is not None else None
+
+                    if search_field is not None:
+                        # The typed text lives in the element property, not in the DOM snapshot.
+                        typed = self.soup_to_selenium(search_field, twebview=True).get_attribute('value')
+                        listed = [option for option in multiselect.select('li[role=option]:not([cdkoption])')
+                                  if is_visible(option)]
+
+                        if typed == item and all(normalize(option_text(option)).startswith(normalize(item))
+                                                 for option in listed):
+                            visible = listed
+                            continue
+
+                    time.sleep(0.3)
+
+                options = [(option_text(option), option.get('aria-disabled') != 'true') for option in visible] if visible else []
+                match = self._match_option(item, options)
+
+                if match is None:
+                    self.log_error(f"Couldn't find option '{item}' in multiselect '{field}'.")
+                    return
+
+                level, index, candidates = match
+                chosen_text = options[index][0]
+                level_text = 'exact match' if level == 'exact' else 'starts with'
+
+                if candidates > 1:
+                    logger().warning(f"Field {field}: value {item} matched {candidates} options by {level_text}. "
+                                     f"Using the first one: {chosen_text}")
+
+                # An option that is already marked is not clicked, because a click would unmark it.
+                if visible[index].get('aria-selected') != 'true':
+                    click_element(visible[index])
+                    endtime = time.time() + self.config.time_out
+                    marked = False
+
+                    # A failure to get marked is reported by the final check.
+                    while not marked and time.time() < endtime:
+                        multiselect = self._get_multiselect(field, position)
+                        if multiselect is None:
+                            break
+
+                        listed = [option for option in multiselect.select('li[role=option]:not([cdkoption])')
+                                  if is_visible(option)]
+                        marked = index < len(listed) and listed[index].get('aria-selected') == 'true'
+
+                        if not marked:
+                            time.sleep(0.3)
+
+                logger().info(f"Field {field}: value {item} matched by {level_text}. Selected option: {chosen_text}")
+                chosen_texts.append(chosen_text)
+
+            # Final check: the marked options must be exactly the chosen ones.
+            if not self._clear_multiselect_search(field, position):
+                return
+
+            expected = set(chosen_texts)
+            found = []
+            endtime = time.time() + self.config.time_out
+            matched = False
+
+            while not matched and time.time() < endtime:
+                state = read_state()
+                if state is None:
+                    return
+
+                found = [option_text(option) for option in state['marked']]
+                matched = set(found) == expected
+
+                if not matched:
+                    time.sleep(0.3)
+
+            if not matched:
+                self.log_error(f"Selection of multiselect '{field}' differs from the expected one. "
+                               f"Expected: {sorted(expected)}. Found: {sorted(set(found))}.")
+                return
+
+        self._set_multiselect_list_visibility(field, position, opened=False)
+
+    def _get_multiselect(self, field, position):
+        """
+        [Internal]
+
+        Finds the displayed po-multiselect whose label matches the field. The DOM is read again on
+        every call because the component is recreated by the framework after interactions.
+        The label is compared by equal text first, then by text that starts with the field.
+
+        :param field: Visible label of the multiselect.
+        :type field: str
+        :param position: Position of the multiselect when more than one has the same label.
+        :type position: int
+
+        :return: The matching element, or None when it was not found (the error is logged).
+        :rtype: bs4.element.Tag or None
+
+        Usage:
+
+        >>> # Calling the method:
+        >>> multiselect = self._get_multiselect('Filial', 1)
+        """
+        normalize = lambda text: str(text).strip().lower().rstrip('?*.: ')
+        wanted = normalize(field)
+        endtime = time.time() + self.config.time_out
+
+        while time.time() < endtime:
+            labeled = []
+            for component in self.get_container_elements('po-multiselect', filter_displayeds=True):
+                label = component.select_one('label.po-label')
+                if label:
+                    labeled.append((component, normalize(label.text)))
+
+            matches = [component for component, text in labeled if text == wanted]
+            if not matches:
+                matches = [component for component, text in labeled if text.startswith(wanted)]
+
+            if len(matches) >= position:
+                return matches[position - 1]
+
+            time.sleep(0.3)
+
+        self.log_error(f"Couldn't find multiselect '{field}' at position {position}.")
+        return None
+
+    def _set_multiselect_list_visibility(self, field, position, opened):
+        """
+        [Internal]
+
+        Opens or closes the options list of a multiselect by clicking on the field. The list is
+        clicked once and then only observed, because a second click would revert the state.
+
+        :param field: Visible label of the multiselect.
+        :type field: str
+        :param position: Position of the multiselect when more than one has the same label.
+        :type position: int
+        :param opened: True to open the list, False to close it.
+        :type opened: bool
+
+        :return: True when the list reached the requested state.
+        :rtype: bool
+
+        Usage:
+
+        >>> # Calling the method:
+        >>> self._set_multiselect_list_visibility('Filial', 1, opened=True)
+        """
+        clicked = False
+        endtime = time.time() + self.config.time_out
+
+        while time.time() < endtime:
+            multiselect = self._get_multiselect(field, position)
+            if multiselect is None:
+                return False
+
+            container = multiselect.select_one('div.po-multiselect-container')
+            if (container is not None and not container.has_attr('hidden')) == opened:
+                return True
+
+            input_field = multiselect.select_one('div.po-multiselect-input')
+            if input_field is not None and not clicked:
+                try:
+                    input_element = self.soup_to_selenium(input_field, twebview=True)
+                    if self.click(input_element, click_type=enum.ClickType.SELENIUM) is False:
+                        # Base.click scrolls the field to the top, which can leave it under the fixed header of the
+                        # filter panel and make the click fail. So the field is centered and clicked here.
+                        self.driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", input_element)
+                        input_element.click()
+                    # The flag is set only after a click that happened, so the next pass tries again otherwise.
+                    clicked = True
+                except Exception as error:
+                    logger().debug(f"Field {field}: click not performed ({type(error).__name__}). Trying again")
+
+            time.sleep(0.3)
+
+        action = 'open' if opened else 'close'
+        self.log_error(f"Couldn't {action} the options list of multiselect '{field}'.")
+        return False
+
+    def _clear_multiselect_search(self, field, position):
+        """
+        [Internal]
+
+        Empties the search field of a multiselect whose options list is open.
+
+        :param field: Visible label of the multiselect.
+        :type field: str
+        :param position: Position of the multiselect when more than one has the same label.
+        :type position: int
+
+        :return: True when the search field is empty.
+        :rtype: bool
+
+        Usage:
+
+        >>> # Calling the method:
+        >>> self._clear_multiselect_search('Filial', 1)
+        """
+        endtime = time.time() + self.config.time_out
+
+        while time.time() < endtime:
+            multiselect = self._get_multiselect(field, position)
+            if multiselect is None:
+                return False
+
+            search_field = multiselect.select_one('input.po-listbox-search-input')
+            if search_field is None:
+                break
+
+            search_element = self.soup_to_selenium(search_field, twebview=True)
+            # The typed text lives in the element property, not in the DOM snapshot.
+            if not search_element.get_attribute('value'):
+                return True
+
+            self.clear_input(search_element)
+            time.sleep(0.3)
+
+        self.log_error(f"Couldn't find the search field of multiselect '{field}'.")
+        return False
 
     def poui_click(self, element, click_type=1):
         """
@@ -6686,10 +7196,15 @@ class PouiInternal(Base):
             return browse_div
 
 
-    def _clear_browse(self):
+    def _clear_browse(self, require_grid=True):
         """
         [Internal]
         Cleans the Browse: deselects the table rows, removes the active filters and clears the search input.
+
+        :param require_grid: If False and no po-table/kendo-grid is found within config.time_out / 3,
+            logs a warning and returns without cleaning, instead of failing the test case.
+        :type require_grid: bool
+            - **Default:** True
 
         :return: None
         :rtype: None
@@ -6698,9 +7213,23 @@ class PouiInternal(Base):
 
         >>> # Calling the method:
         >>> self._clear_browse()
+        >>> self._clear_browse(require_grid=False)
         """
 
         self._po_loading(timeout_appear=10)
+
+        if not require_grid:
+            found = self.wait_element_timeout(
+                term=self.grid_selectors["grid_containers"],
+                scrap_type=enum.ScrapType.CSS_SELECTOR,
+                timeout=self.config.time_out / 3,
+                main_container='body',
+                check_error=False,
+                twebview=True,
+            )
+            if not found:
+                logger().warning("No po-table/kendo-grid found; skipping browse cleanup.")
+                return
 
         # The condition is evaluated again before each deselection because the
         # screen can change after the filters are removed and the input is cleared.
@@ -6726,6 +7255,7 @@ class PouiInternal(Base):
         Open and apply filters to each field in a THF Browse component.
 
         :param filters: List of dictionaries representing filters to apply, where each dictionary's keys are field names and values are filter values.
+                        A list value is only accepted for po-multiselect and thf-lookup fields.
         :type filters: list
         :return: None
         :rtype: None
@@ -6734,6 +7264,7 @@ class PouiInternal(Base):
 
         >>> # Calling the method:
         >>> self._set_browse_filters(filters=[{'name': 'John'}])
+        >>> self._set_browse_filters(filters=[{'Status': ['Started', 'Finished']}])
         """
 
         self._clear_browse()
@@ -6759,12 +7290,23 @@ class PouiInternal(Base):
                     self.log_error(f"Field '{field}' is not a lookup. A dict value is only supported for lookup fields.")
                     return
 
+                # A list is only meaningful for the multiselect; the lookup keeps converting it to text as before.
+                if isinstance(value, list) and field_type not in ('po-multiselect', 'thf-lookup'):
+                    self.log_error(f"The type of the value passed is not allowed for field '{field}'.")
+                    return
+
                 if field_type in ('po-input', 'po-datepicker'):
                     self._fill_input(input_element, value, field)
                     self._check_input_error_message(input_element)
 
                 elif field_type == 'po-select':
-                    self.click_select(field, value)
+                    self.click_select(field, value, 1)
+
+                elif field_type == 'po-multiselect':
+                    # The label matched in the panel may come from a partial match, so the real label is used
+                    # to locate the component again.
+                    multiselect_label = input_element.find_parent('po-multiselect').select_one('label.po-label').text.strip()
+                    self.click_multiselect(multiselect_label, value, 1, False)
 
                 elif field_type == 'thf-lookup':
                     self._set_lookup_field(input_element, value, field)
@@ -7651,7 +8193,7 @@ class PouiInternal(Base):
         [Internal]
 
         Searches for a filter field by its label inside the filter panel (po-page-slide).
-        Supported types: 'po-input', 'po-datepicker', 'po-select', 'thf-lookup'.
+        Supported types: 'po-input', 'po-datepicker', 'po-select', 'thf-lookup', 'po-multiselect'.
 
         Some filter panel versions render fields inside a virtualized viewport
         (``div[t-filter-viewport-row]``), where only rows scrolled into view have
@@ -7720,10 +8262,18 @@ class PouiInternal(Base):
         :type field_label_normalized: str
         :param exact: If True, requires an exact label match. If False, matches by "contains".
         :type exact: bool
-        :return: Tuple (component_type: str, element: Tag) or None if not found.
+        :return: Tuple (component_type: str, element: Tag) or None if not found. For 'po-multiselect' the
+                 element is its clickable field (``div.po-multiselect-input``); for the other types it is
+                 the first input/select of the component.
         :rtype: tuple or None
+
+        Usage:
+
+        >>> # Calling the method:
+        >>> self._find_filter_field_in_soup(container, 'filial', True)
         """
-        supported_components = ['po-input', 'po-datepicker', 'po-select', 'thf-lookup']
+        # po-multiselect goes last so the priority of the other types stays the same.
+        supported_components = ['po-input', 'po-datepicker', 'po-select', 'thf-lookup', 'po-multiselect']
 
         for component_type in supported_components:
             for component in container.select(component_type):
@@ -7735,7 +8285,11 @@ class PouiInternal(Base):
                 match = (label_text == field_label_normalized) if exact else (field_label_normalized in label_text)
 
                 if match:
-                    input_el = component.select_one('input, select')
+                    if component_type == 'po-multiselect':
+                        # The first input of a multiselect is its hidden search box, not the field itself.
+                        input_el = component.select_one('div.po-multiselect-input')
+                    else:
+                        input_el = component.select_one('input, select')
                     if input_el:
                         return component_type, input_el
 
