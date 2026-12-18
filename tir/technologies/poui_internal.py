@@ -7267,6 +7267,8 @@ class PouiInternal(Base):
         >>> self._set_browse_filters(filters=[{'Status': ['Started', 'Finished']}])
         """
 
+        self._close_user_guide(single_check=True)
+
         self._clear_browse()
 
         self.click_button(self.language.filters)
@@ -7397,11 +7399,15 @@ class PouiInternal(Base):
 
         self.toggle_radio(first_row)
 
-    def _close_user_guide(self) -> bool:
+    def _close_user_guide(self, single_check: bool = False) -> bool:
         """
         [Internal]
         
         Closes the POUI user guide popover modal if it is currently displayed on the screen.
+
+        :param single_check: If True, the presence of the popover is checked only once, without waiting
+            for it to appear. If it is present, it is closed with the usual time limit. - **Default:** False
+        :type single_check: bool
         
         :return: True if the modal was successfully closed or was not present, False otherwise.
         :rtype: bool
@@ -7419,7 +7425,12 @@ class PouiInternal(Base):
                                                                            main_container='body', twebview=True,
                                                                            presence=presence)
 
-        success = not wait_element(True, timeout)
+        if single_check:
+            present = bool(self.element_exists(term=term_modal, scrap_type=enum.ScrapType.CSS_SELECTOR,
+                                               main_container='body', check_error=False, twebview=True))
+            success = not present
+        else:
+            success = not wait_element(True, timeout)
 
         log_message = "Closing user guide..." if not success else "User guide not found!"
         logger().info(log_message)
@@ -8603,6 +8614,7 @@ class PouiInternal(Base):
         elif term:
             search_text = self.longest_word(term)
             logger().info("Filters not provided for SearchBrowse, performing simple search with the longest word in the term: " + search_text)
+            self._close_user_guide(single_check=True)
             self._simple_search_thf_browse(search_text)
             self._select_first_grid_row()
             return
