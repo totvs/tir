@@ -3917,6 +3917,13 @@ class PouiInternal(Base):
             self.click_radio(field, value, position)
             return
 
+        # Fields that changed from po-input to po-select keep working with input_value.
+        field_type, _ = self._identify_filter_field(field)
+        if field_type == 'po-select':
+            logger().info(f"Field '{field}' is a po-select, redirecting to click_select.")
+            self.click_select(field, value, position)
+            return
+
         logger().info(f"Input Value in:'{field}'")
 
         success = False
