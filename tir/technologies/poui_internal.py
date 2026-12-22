@@ -3887,6 +3887,10 @@ class PouiInternal(Base):
         to the desired state (``True`` = selected, ``False`` = deselected).
         In this case the ``exec_enter_tab`` parameter is ignored.
 
+        When the field identified by the label (see :meth:`_identify_filter_field`) is a **po-select**,
+        the method automatically redirects to :meth:`click_select`, choosing the option by its text.
+        In this case the ``exec_enter_tab`` parameter is ignored.
+
         :param field: Input text title that you want to fill, or the visible label
             of the radio button when ``value`` is a boolean.
         :type field: str
@@ -3911,6 +3915,13 @@ class PouiInternal(Base):
 
         if isinstance(value, bool):
             self.click_radio(field, value, position)
+            return
+
+        # Fields that changed from po-input to po-select keep working with input_value.
+        field_type, _ = self._identify_filter_field(field)
+        if field_type == 'po-select':
+            logger().info(f"Field '{field}' is a po-select, redirecting to click_select.")
+            self.click_select(field, value, position)
             return
 
         logger().info(f"Input Value in:'{field}'")
@@ -4251,6 +4262,7 @@ class PouiInternal(Base):
         logger().info(f"Clicking on {field}")
         self.wait_element(term='po-select')
         endtime = time.time() + self.config.time_out
+        failed_attempts = 0
         while (not success and time.time() < endtime):
             po_select_bs = self.web_scrap(term='po-select', scrap_type=enum.ScrapType.CSS_SELECTOR, main_container='body')
 
@@ -4278,6 +4290,12 @@ class PouiInternal(Base):
                                 logger().info(f"Field {field}: value {value} selected option: {chosen_text}")
 
             if not success:
+                failed_attempts += 1
+                # The select gives no signal of being covered by the user guide popover, so the only
+                # reference is that the selection did not stick. The popover is checked every 3rd failure.
+                if failed_attempts % 3 == 0:
+                    self._close_user_guide(single_check=True)
+
                 # Avoids spinning on the DOM while the options are not ready or the selection did not stick.
                 time.sleep(0.3)
 
@@ -7275,6 +7293,9 @@ class PouiInternal(Base):
 
         self.wait_element_timeout('po-page-slide', scrap_type=enum.ScrapType.CSS_SELECTOR, main_container='body',
                                   timeout=10, twebview=True)
+
+        # The guide may show up when the filter panel opens, before the first field is touched.
+        self._close_user_guide(single_check=True)
 
         for filter_dict in filters:
             for field, value in filter_dict.items():
