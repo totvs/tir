@@ -3887,6 +3887,10 @@ class PouiInternal(Base):
         to the desired state (``True`` = selected, ``False`` = deselected).
         In this case the ``exec_enter_tab`` parameter is ignored.
 
+        When the field identified by the label (see :meth:`_identify_filter_field`) is a **po-select**,
+        the method automatically redirects to :meth:`click_select`, choosing the option by its text.
+        In this case the ``exec_enter_tab`` parameter is ignored.
+
         :param field: Input text title that you want to fill, or the visible label
             of the radio button when ``value`` is a boolean.
         :type field: str
@@ -4216,7 +4220,7 @@ class PouiInternal(Base):
 
         return None
 
-    def click_select(self, field, value, position, close_user_guide=False):
+    def click_select(self, field, value, position):
         """
         [Internal]
 
@@ -4230,9 +4234,6 @@ class PouiInternal(Base):
         :type value: str
         :param position: Position which element is located. - **Default:** 1
         :type position: int
-        :param close_user_guide: If True, checks for the user guide popover at 1/4, 1/2 and 3/4 of the
-            time_out while the selection has not succeeded, closing it when present. - **Default:** False
-        :type close_user_guide: bool
 
         :return: None
         :rtype: None
@@ -4253,14 +4254,9 @@ class PouiInternal(Base):
 
         logger().info(f"Clicking on {field}")
         self.wait_element(term='po-select')
-        starttime = time.time()
-        endtime = starttime + self.config.time_out
-        guide_interval = self.config.time_out / 4
-        next_guide_check = starttime + guide_interval
+        endtime = time.time() + self.config.time_out
+        failed_attempts = 0
         while (not success and time.time() < endtime):
-            if close_user_guide and time.time() >= next_guide_check:
-                self._close_user_guide(single_check=True)
-                next_guide_check += guide_interval
             po_select_bs = self.web_scrap(term='po-select', scrap_type=enum.ScrapType.CSS_SELECTOR, main_container='body')
 
             if po_select_bs:
@@ -4287,6 +4283,12 @@ class PouiInternal(Base):
                                 logger().info(f"Field {field}: value {value} selected option: {chosen_text}")
 
             if not success:
+                failed_attempts += 1
+                # The select gives no signal of being covered by the user guide popover, so the only
+                # reference is that the selection did not stick. The popover is checked every 3rd failure.
+                if failed_attempts % 3 == 0:
+                    self._close_user_guide(single_check=True)
+
                 # Avoids spinning on the DOM while the options are not ready or the selection did not stick.
                 time.sleep(0.3)
 
@@ -7285,6 +7287,9 @@ class PouiInternal(Base):
         self.wait_element_timeout('po-page-slide', scrap_type=enum.ScrapType.CSS_SELECTOR, main_container='body',
                                   timeout=10, twebview=True)
 
+        # The guide may show up when the filter panel opens, before the first field is touched.
+        self._close_user_guide(single_check=True)
+
         for filter_dict in filters:
             for field, value in filter_dict.items():
                 logger().info(f"Setting browse filter: '{field}' = '{value}'")
@@ -7311,7 +7316,7 @@ class PouiInternal(Base):
                     self._check_input_error_message(input_element)
 
                 elif field_type == 'po-select':
-                    self.click_select(field, value, 1, close_user_guide=True)
+                    self.click_select(field, value, 1)
 
                 elif field_type == 'po-multiselect':
                     # The label matched in the panel may come from a partial match, so the real label is used
