@@ -1804,6 +1804,9 @@ class Poui():
         :param position: Position which element is located. - **Default:** 1
         :type position: int
 
+        When the field found by the label is a **po-select**, the method delegates to
+        :meth:`ClickSelect`, choosing the option by its text.
+
         Usage:
 
         >>> # Call the method:

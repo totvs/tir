@@ -3887,6 +3887,10 @@ class PouiInternal(Base):
         to the desired state (``True`` = selected, ``False`` = deselected).
         In this case the ``exec_enter_tab`` parameter is ignored.
 
+        When the field identified by the label (see :meth:`_identify_filter_field`) is a **po-select**,
+        the method automatically redirects to :meth:`click_select`, choosing the option by its text.
+        In this case the ``exec_enter_tab`` parameter is ignored.
+
         :param field: Input text title that you want to fill, or the visible label
             of the radio button when ``value`` is a boolean.
         :type field: str
@@ -3911,6 +3915,13 @@ class PouiInternal(Base):
 
         if isinstance(value, bool):
             self.click_radio(field, value, position)
+            return
+
+        # Fields that changed from po-input to po-select keep working with input_value.
+        field_type, _ = self._identify_filter_field(field)
+        if field_type == 'po-select':
+            logger().info(f"Field '{field}' is a po-select, redirecting to click_select.")
+            self.click_select(field, value, position)
             return
 
         logger().info(f"Input Value in:'{field}'")
