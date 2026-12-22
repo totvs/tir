@@ -4216,7 +4216,7 @@ class PouiInternal(Base):
 
         return None
 
-    def click_select(self, field, value, position):
+    def click_select(self, field, value, position, close_user_guide=False):
         """
         [Internal]
 
@@ -4230,6 +4230,9 @@ class PouiInternal(Base):
         :type value: str
         :param position: Position which element is located. - **Default:** 1
         :type position: int
+        :param close_user_guide: If True, checks for the user guide popover at 1/4, 1/2 and 3/4 of the
+            time_out while the selection has not succeeded, closing it when present. - **Default:** False
+        :type close_user_guide: bool
 
         :return: None
         :rtype: None
@@ -4250,8 +4253,14 @@ class PouiInternal(Base):
 
         logger().info(f"Clicking on {field}")
         self.wait_element(term='po-select')
-        endtime = time.time() + self.config.time_out
+        starttime = time.time()
+        endtime = starttime + self.config.time_out
+        guide_interval = self.config.time_out / 4
+        next_guide_check = starttime + guide_interval
         while (not success and time.time() < endtime):
+            if close_user_guide and time.time() >= next_guide_check:
+                self._close_user_guide(single_check=True)
+                next_guide_check += guide_interval
             po_select_bs = self.web_scrap(term='po-select', scrap_type=enum.ScrapType.CSS_SELECTOR, main_container='body')
 
             if po_select_bs:
@@ -7302,7 +7311,7 @@ class PouiInternal(Base):
                     self._check_input_error_message(input_element)
 
                 elif field_type == 'po-select':
-                    self.click_select(field, value, 1)
+                    self.click_select(field, value, 1, close_user_guide=True)
 
                 elif field_type == 'po-multiselect':
                     # The label matched in the panel may come from a partial match, so the real label is used
