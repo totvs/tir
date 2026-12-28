@@ -2533,7 +2533,7 @@ class PouiInternal(Base):
 
             element = None
 
-            element = self.web_scrap(term=string, scrap_type=enum.ScrapType.MIXED, optional_term="po-loading-overlay, span, .po-modal-title, .po-page-header-title", main_container = self.containers_selectors["AllContainers"], check_help=False)
+            element = self.web_scrap(term=string, scrap_type=enum.ScrapType.MIXED, optional_term="po-loading-overlay, span, .po-modal-title, .po-page-header-title, .thf-empty-state-title, .grid-no-data-container h2", main_container = self.containers_selectors["AllContainers"], check_help=False)
 
             if element:
                 return element
@@ -3887,6 +3887,10 @@ class PouiInternal(Base):
         to the desired state (``True`` = selected, ``False`` = deselected).
         In this case the ``exec_enter_tab`` parameter is ignored.
 
+        When the field identified by the label (see :meth:`_identify_filter_field`) is a **po-select**,
+        the method automatically redirects to :meth:`click_select`, choosing the option by its text.
+        In this case the ``exec_enter_tab`` parameter is ignored.
+
         :param field: Input text title that you want to fill, or the visible label
             of the radio button when ``value`` is a boolean.
         :type field: str
@@ -3911,6 +3915,13 @@ class PouiInternal(Base):
 
         if isinstance(value, bool):
             self.click_radio(field, value, position)
+            return
+
+        # Fields that changed from po-input to po-select keep working with input_value.
+        field_type, _ = self._identify_filter_field(field)
+        if field_type == 'po-select':
+            logger().info(f"Field '{field}' is a po-select, redirecting to click_select.")
+            self.click_select(field, value, position)
             return
 
         logger().info(f"Input Value in:'{field}'")
@@ -4146,12 +4157,98 @@ class PouiInternal(Base):
 
         logger().info("Loading finished!")
         
+    @staticmethod
+    def _match_option(value, options):
+        """
+        [Internal]
+
+        Chooses an option for a value: equal text first, then text that starts with the value.
+        Only enabled options are considered.
+
+        :param value: Value informed by the script.
+        :type value: str
+        :param options: Options as (text, enabled) tuples, in screen order.
+        :type options: list[tuple[str, bool]]
+        :return: (level, index, candidates), where level is 'exact' or 'starts_with', index is the
+                 position in `options` of the first candidate and candidates is how many options
+                 matched at that level. None if no enabled option matches.
+        :rtype: tuple or None
+
+        Usage:
+
+        >>> PouiInternal._match_option('D MG 01', [('Filial', False), ('D MG 01 -Filial BELO HOR', True)])
+        ('starts_with', 1, 1)
+        """
+        # Options and values are compared without edge spaces and case.
+        normalize = lambda text: str(text).strip().lower()
+        wanted = normalize(value)
+        enabled = [(index, normalize(text))
+                   for index, (text, is_enabled) in enumerate(options) if is_enabled]
+
+        for level, test in (('exact', lambda text: text == wanted),
+                            ('starts_with', lambda text: text.startswith(wanted))):
+            candidates = [index for index, text in enabled if test(text)]
+            if candidates:
+                return level, candidates[0], len(candidates)
+
+        return None
+
+    @staticmethod
+    def _multiselect_param_error(field, value, select_all):
+        """
+        [Internal]
+
+        Validates the value/select_all combination of a multiselect call.
+
+        :param field: Visible label of the multiselect.
+        :type field: str
+        :param value: Option text or list of option texts.
+        :type value: str or list
+        :param select_all: Whether all options were requested.
+        :type select_all: bool
+        :return: The error message, or None when the combination is valid.
+        :rtype: str or None
+
+        Usage:
+
+        >>> PouiInternal._multiselect_param_error('Filial', ['D MG 01', ' '], False)
+        "Couldn't select options of multiselect 'Filial': inform 'value' or set 'select_all' to True."
+        """
+        items = value if isinstance(value, list) else [value]
+        blanks = [not str(item).strip() for item in items]
+
+        if select_all:
+            if blanks and not all(blanks):
+                return f"Couldn't select options of multiselect '{field}': 'select_all' can't be used together with 'value'."
+            return None
+
+        if not blanks or any(blanks):
+            return f"Couldn't select options of multiselect '{field}': inform 'value' or set 'select_all' to True."
+
+        return None
+
     def click_select(self, field, value, position):
         """
-        
+        [Internal]
+
+        Selects an option of a POUI select component.
+        The option is chosen by equal text first, then by text that starts with the value.
+        Only enabled options are considered and the selection is checked against the chosen option text.
+
         :param field: Combo text title that you want to click.
+        :type field: str
         :param value: Value that you want to select in Combo.
+        :type value: str
         :param position: Position which element is located. - **Default:** 1
+        :type position: int
+
+        :return: None
+        :rtype: None
+
+        Usage:
+
+        >>> # Calling the method:
+        >>> self.click_select('Filial', 'D MG 01', 1)
         """
 
         main_element = None
@@ -4165,6 +4262,7 @@ class PouiInternal(Base):
         logger().info(f"Clicking on {field}")
         self.wait_element(term='po-select')
         endtime = time.time() + self.config.time_out
+        failed_attempts = 0
         while (not success and time.time() < endtime):
             po_select_bs = self.web_scrap(term='po-select', scrap_type=enum.ScrapType.CSS_SELECTOR, main_container='body')
 
@@ -4174,13 +4272,443 @@ class PouiInternal(Base):
                     self.switch_to_iframe()
                     select_bs = select_element_filtred.find_next('select')
                     if select_bs:
-                        self.select_combo(select_bs, value, shadow_root=False)
-                        current_option = self.return_selected_combo_value(select_bs, shadow_root=False)
-                        success = current_option == value
+                        combo = self.return_combo_object(select_bs, shadow_root=False)
+                        if combo is not None:
+                            try:
+                                # Centering avoids the fixed header of the filter panel covering the select.
+                                self.driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", combo._el)
+                                # select_combo picks the equal text first, then the one that starts with the value,
+                                # and returns the text of the chosen option (None if nothing matches).
+                                chosen_text = self.select_combo(combo, value, shadow_root=False)
+                                if chosen_text:
+                                    current_option = self.return_selected_combo_value(select_bs, shadow_root=False)
+                                    success = current_option == chosen_text
+                            except (ElementClickInterceptedException, StaleElementReferenceException) as error:
+                                # Leaves success as False so the loop tries again until time_out.
+                                logger().debug(f"Field {field}: select click not performed ({type(error).__name__}). Trying again")
+                            if success:
+                                logger().info(f"Field {field}: value {value} selected option: {chosen_text}")
+
+            if not success:
+                failed_attempts += 1
+                # The select gives no signal of being covered by the user guide popover, so the only
+                # reference is that the selection did not stick. The popover is checked every 3rd failure.
+                if failed_attempts % 3 == 0:
+                    self._close_user_guide(single_check=True)
+
+                # Avoids spinning on the DOM while the options are not ready or the selection did not stick.
+                time.sleep(0.3)
 
         if not success:
             self.log_error(f"Couldn't set {field}. Please check it")
 
+
+    def click_multiselect(self, field, value, position, select_all):
+        """
+        [Internal]
+
+        Handles a POUI multiselect component.
+        https://po-ui.io/documentation/po-multiselect
+
+        The parameters are validated before any click. The field is located by its label and the options
+        list is opened by clicking on the field. Previous selections are removed once, before the first
+        value. Each value is typed in the search field and its option is chosen by equal text first, then
+        by text that starts with the value, among the visible and enabled options. At the end the search
+        field is emptied, the marked options are compared with the expected ones and the list is closed.
+
+        :param field: Visible label of the multiselect.
+        :type field: str
+        :param value: Option text or list of option texts.
+        :type value: str or list[str]
+        :param position: Position of the multiselect when more than one has the same label.
+        :type position: int
+        :param select_all: Whether all options were requested.
+        :type select_all: bool
+
+        :return: None
+        :rtype: None
+
+        Usage:
+
+        >>> # Calling the method:
+        >>> self.click_multiselect('Filial', ['D MG 01', 'D MG 02'], 1, False)
+        """
+        error_message = self._multiselect_param_error(field, value, select_all)
+        if error_message:
+            self.log_error(error_message)
+            return
+
+        values = [str(item) for item in value] if isinstance(value, list) else [str(value)]
+        logger().info(f"Clicking on Multiselect: {field}. Values: {values}. Select all: {select_all}")
+
+        if not self._set_multiselect_list_visibility(field, position, opened=True):
+            return
+
+        if not self._clear_multiselect_search(field, position):
+            return
+
+        normalize = lambda text: str(text).strip().lower()
+        option_text = lambda option: (option.select_one('span.po-item-list__label') or option).text.strip()
+        # An option is shown when it has neither the hidden attribute nor display none.
+        is_visible = lambda option: not option.has_attr('hidden') and \
+            'display:none' not in (option.get('style') or '').replace(' ', '').lower()
+        def click_element(element):
+            click_endtime = time.time() + self.config.time_out
+
+            while time.time() < click_endtime:
+                try:
+                    selenium_element = self.soup_to_selenium(element, twebview=True)
+                    if self.click(selenium_element, click_type=enum.ClickType.SELENIUM) is not False:
+                        return True
+
+                    # Base.click scrolls the element to the top, which can leave it under the fixed header of the
+                    # filter panel and make the click fail. So the element is centered and clicked here.
+                    self.driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", selenium_element)
+                    selenium_element.click()
+                    return True
+                except Exception as error:
+                    logger().debug(f"Field {field}: click not performed ({type(error).__name__}). Trying again")
+                    time.sleep(0.3)
+
+            return False
+
+        def read_state():
+            # The DOM is read again on every call because the framework recreates the component.
+            # The "Select all" item is located by its attribute and never by its displayed text.
+            multiselect = self._get_multiselect(field, position)
+            if multiselect is None:
+                return None
+
+            item = multiselect.select_one('li[cdkoption=selectAll]')
+            label = item.select_one('span.po-item-list__label') if item is not None else None
+            options = multiselect.select('li[role=option]:not([cdkoption])')
+
+            return {
+                'item': item,
+                'checked': item.get('aria-checked') if item is not None else None,
+                'text': label.text.strip() if label is not None else '',
+                'options': options,
+                'marked': [option for option in options if option.get('aria-selected') == 'true']
+            }
+
+        state = read_state()
+        if state is None:
+            return
+
+        # Only a string equal to the item text counts as a request (case and edge spaces are ignored).
+        select_all_requested = select_all or \
+            (state['item'] is not None and isinstance(value, str) and
+             normalize(value) == normalize(state['text']))
+
+        if select_all_requested:
+            # Select all: the item is clicked only when it is not checked, because a click on a checked
+            # item removes every selection.
+            if not self._clear_multiselect_search(field, position):
+                return
+
+            endtime = time.time() + self.config.time_out
+            clicked = False
+            all_marked = False
+
+            while not all_marked and time.time() < endtime:
+                state = read_state()
+                if state is None:
+                    return
+
+                if state['item'] is None:
+                    break
+
+                if state['checked'] == 'true':
+                    all_marked = bool(state['options']) and len(state['marked']) == len(state['options'])
+                elif not clicked:
+                    click_element(state['item'])
+                    clicked = True
+
+                if not all_marked:
+                    time.sleep(0.3)
+
+            if not all_marked:
+                self.log_error(f"Couldn't select all options of multiselect '{field}'.")
+                return
+
+            logger().info(f"Field {field}: Select all used.")
+        else:
+            # Initial cleanup, once per call: the "Select all" item state is read before each click and the
+            # next click only happens after the state changes ("false" needs no click, "true" needs one,
+            # "mixed" needs two).
+            endtime = time.time() + self.config.time_out
+            cleaned = False
+
+            while not cleaned and time.time() < endtime:
+                state = read_state()
+                if state is None:
+                    return
+
+                if not state['marked']:
+                    cleaned = True
+                    continue
+
+                if state['item'] is None:
+                    break
+
+                previous_checked = state['checked']
+                click_element(state['item'])
+
+                while time.time() < endtime:
+                    current = read_state()
+                    if current is None:
+                        return
+                    if current['checked'] != previous_checked:
+                        break
+                    time.sleep(0.3)
+
+            if not cleaned:
+                self.log_error(f"Couldn't remove the previous selections of multiselect '{field}'.")
+                return
+
+            # Values: each one is typed in the search field and its option is chosen among the visible ones.
+            chosen_texts = []
+
+            for item in values:
+                visible = None
+
+                # Each helper logs its own error, so a failure here must stop the flow without a second error.
+                if not self._clear_multiselect_search(field, position):
+                    return
+
+                multiselect = self._get_multiselect(field, position)
+                if multiselect is None:
+                    return
+
+                search_field = multiselect.select_one('input.po-listbox-search-input')
+                if search_field is None:
+                    self.log_error(f"Couldn't find the search field of multiselect '{field}'.")
+                    return
+
+                self.soup_to_selenium(search_field, twebview=True).send_keys(item)
+                endtime = time.time() + self.config.time_out
+
+                # Wait until the list is filtered: the field holds the typed text and every visible
+                # option starts with it.
+                while visible is None and time.time() < endtime:
+                    multiselect = self._get_multiselect(field, position)
+                    search_field = multiselect.select_one('input.po-listbox-search-input') if multiselect is not None else None
+
+                    if search_field is not None:
+                        # The typed text lives in the element property, not in the DOM snapshot.
+                        typed = self.soup_to_selenium(search_field, twebview=True).get_attribute('value')
+                        listed = [option for option in multiselect.select('li[role=option]:not([cdkoption])')
+                                  if is_visible(option)]
+
+                        if typed == item and all(normalize(option_text(option)).startswith(normalize(item))
+                                                 for option in listed):
+                            visible = listed
+                            continue
+
+                    time.sleep(0.3)
+
+                options = [(option_text(option), option.get('aria-disabled') != 'true') for option in visible] if visible else []
+                match = self._match_option(item, options)
+
+                if match is None:
+                    self.log_error(f"Couldn't find option '{item}' in multiselect '{field}'.")
+                    return
+
+                level, index, candidates = match
+                chosen_text = options[index][0]
+                level_text = 'exact match' if level == 'exact' else 'starts with'
+
+                if candidates > 1:
+                    logger().warning(f"Field {field}: value {item} matched {candidates} options by {level_text}. "
+                                     f"Using the first one: {chosen_text}")
+
+                # An option that is already marked is not clicked, because a click would unmark it.
+                if visible[index].get('aria-selected') != 'true':
+                    click_element(visible[index])
+                    endtime = time.time() + self.config.time_out
+                    marked = False
+
+                    # A failure to get marked is reported by the final check.
+                    while not marked and time.time() < endtime:
+                        multiselect = self._get_multiselect(field, position)
+                        if multiselect is None:
+                            break
+
+                        listed = [option for option in multiselect.select('li[role=option]:not([cdkoption])')
+                                  if is_visible(option)]
+                        marked = index < len(listed) and listed[index].get('aria-selected') == 'true'
+
+                        if not marked:
+                            time.sleep(0.3)
+
+                logger().info(f"Field {field}: value {item} matched by {level_text}. Selected option: {chosen_text}")
+                chosen_texts.append(chosen_text)
+
+            # Final check: the marked options must be exactly the chosen ones.
+            if not self._clear_multiselect_search(field, position):
+                return
+
+            expected = set(chosen_texts)
+            found = []
+            endtime = time.time() + self.config.time_out
+            matched = False
+
+            while not matched and time.time() < endtime:
+                state = read_state()
+                if state is None:
+                    return
+
+                found = [option_text(option) for option in state['marked']]
+                matched = set(found) == expected
+
+                if not matched:
+                    time.sleep(0.3)
+
+            if not matched:
+                self.log_error(f"Selection of multiselect '{field}' differs from the expected one. "
+                               f"Expected: {sorted(expected)}. Found: {sorted(set(found))}.")
+                return
+
+        self._set_multiselect_list_visibility(field, position, opened=False)
+
+    def _get_multiselect(self, field, position):
+        """
+        [Internal]
+
+        Finds the displayed po-multiselect whose label matches the field. The DOM is read again on
+        every call because the component is recreated by the framework after interactions.
+        The label is compared by equal text first, then by text that starts with the field.
+
+        :param field: Visible label of the multiselect.
+        :type field: str
+        :param position: Position of the multiselect when more than one has the same label.
+        :type position: int
+
+        :return: The matching element, or None when it was not found (the error is logged).
+        :rtype: bs4.element.Tag or None
+
+        Usage:
+
+        >>> # Calling the method:
+        >>> multiselect = self._get_multiselect('Filial', 1)
+        """
+        normalize = lambda text: str(text).strip().lower().rstrip('?*.: ')
+        wanted = normalize(field)
+        endtime = time.time() + self.config.time_out
+
+        while time.time() < endtime:
+            labeled = []
+            for component in self.get_container_elements('po-multiselect', filter_displayeds=True):
+                label = component.select_one('label.po-label')
+                if label:
+                    labeled.append((component, normalize(label.text)))
+
+            matches = [component for component, text in labeled if text == wanted]
+            if not matches:
+                matches = [component for component, text in labeled if text.startswith(wanted)]
+
+            if len(matches) >= position:
+                return matches[position - 1]
+
+            time.sleep(0.3)
+
+        self.log_error(f"Couldn't find multiselect '{field}' at position {position}.")
+        return None
+
+    def _set_multiselect_list_visibility(self, field, position, opened):
+        """
+        [Internal]
+
+        Opens or closes the options list of a multiselect by clicking on the field. The list is
+        clicked once and then only observed, because a second click would revert the state.
+
+        :param field: Visible label of the multiselect.
+        :type field: str
+        :param position: Position of the multiselect when more than one has the same label.
+        :type position: int
+        :param opened: True to open the list, False to close it.
+        :type opened: bool
+
+        :return: True when the list reached the requested state.
+        :rtype: bool
+
+        Usage:
+
+        >>> # Calling the method:
+        >>> self._set_multiselect_list_visibility('Filial', 1, opened=True)
+        """
+        clicked = False
+        endtime = time.time() + self.config.time_out
+
+        while time.time() < endtime:
+            multiselect = self._get_multiselect(field, position)
+            if multiselect is None:
+                return False
+
+            container = multiselect.select_one('div.po-multiselect-container')
+            if (container is not None and not container.has_attr('hidden')) == opened:
+                return True
+
+            input_field = multiselect.select_one('div.po-multiselect-input')
+            if input_field is not None and not clicked:
+                try:
+                    input_element = self.soup_to_selenium(input_field, twebview=True)
+                    if self.click(input_element, click_type=enum.ClickType.SELENIUM) is False:
+                        # Base.click scrolls the field to the top, which can leave it under the fixed header of the
+                        # filter panel and make the click fail. So the field is centered and clicked here.
+                        self.driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", input_element)
+                        input_element.click()
+                    # The flag is set only after a click that happened, so the next pass tries again otherwise.
+                    clicked = True
+                except Exception as error:
+                    logger().debug(f"Field {field}: click not performed ({type(error).__name__}). Trying again")
+
+            time.sleep(0.3)
+
+        action = 'open' if opened else 'close'
+        self.log_error(f"Couldn't {action} the options list of multiselect '{field}'.")
+        return False
+
+    def _clear_multiselect_search(self, field, position):
+        """
+        [Internal]
+
+        Empties the search field of a multiselect whose options list is open.
+
+        :param field: Visible label of the multiselect.
+        :type field: str
+        :param position: Position of the multiselect when more than one has the same label.
+        :type position: int
+
+        :return: True when the search field is empty.
+        :rtype: bool
+
+        Usage:
+
+        >>> # Calling the method:
+        >>> self._clear_multiselect_search('Filial', 1)
+        """
+        endtime = time.time() + self.config.time_out
+
+        while time.time() < endtime:
+            multiselect = self._get_multiselect(field, position)
+            if multiselect is None:
+                return False
+
+            search_field = multiselect.select_one('input.po-listbox-search-input')
+            if search_field is None:
+                break
+
+            search_element = self.soup_to_selenium(search_field, twebview=True)
+            # The typed text lives in the element property, not in the DOM snapshot.
+            if not search_element.get_attribute('value'):
+                return True
+
+            self.clear_input(search_element)
+            time.sleep(0.3)
+
+        self.log_error(f"Couldn't find the search field of multiselect '{field}'.")
+        return False
 
     def poui_click(self, element, click_type=1):
         """
@@ -6686,27 +7214,48 @@ class PouiInternal(Base):
             return browse_div
 
 
-    def _set_browse_filters(self, filters):
-        """This method open and apply filters to each field
+    def _clear_browse(self, require_grid=True):
+        """
         [Internal]
-        Open and apply filters to each field in a THF Browse component.
+        Cleans the Browse: deselects the table rows, removes the active filters and clears the search input.
 
-        :param filters: List of dictionaries representing filters to apply, where each dictionary's keys are field names and values are filter values.
-        :type filters: list
+        :param require_grid: If False and no po-table/kendo-grid is found within config.time_out / 3,
+            logs a warning and returns without cleaning, instead of failing the test case.
+        :type require_grid: bool
+            - **Default:** True
+
         :return: None
         :rtype: None
 
         Usage:
 
         >>> # Calling the method:
-        >>> self._set_browse_filters(filters=[{'name': 'John'}])
+        >>> self._clear_browse()
+        >>> self._clear_browse(require_grid=False)
         """
 
-        self._po_loading()
+        self._po_loading(timeout_appear=10)
 
+        if not require_grid:
+            found = self.wait_element_timeout(
+                term=self.grid_selectors["grid_containers"],
+                scrap_type=enum.ScrapType.CSS_SELECTOR,
+                timeout=self.config.time_out / 3,
+                main_container='body',
+                check_error=False,
+                twebview=True,
+            )
+            if not found:
+                logger().warning("No po-table/kendo-grid found; skipping browse cleanup.")
+                return
+
+        # The condition is evaluated again before each deselection because the
+        # screen can change after the filters are removed and the input is cleared.
         if not self._is_po_button_inside_kendo_grid(self.language.filters):
             self._clear_table_selection(table_number=1, selection_type='all')
 
+        # Without kendo-grid only the filter removal is skipped (early return inside it),
+        # the remaining steps must still run.
         self._remove_filters_from_browse()
 
         if not self._is_po_button_inside_kendo_grid(self.language.filters):
@@ -6718,10 +7267,35 @@ class PouiInternal(Base):
         if not self._is_po_button_inside_kendo_grid(self.language.filters):
             self._clear_table_selection(table_number=1, selection_type='all')
 
+    def _set_browse_filters(self, filters):
+        """This method open and apply filters to each field
+        [Internal]
+        Open and apply filters to each field in a THF Browse component.
+
+        :param filters: List of dictionaries representing filters to apply, where each dictionary's keys are field names and values are filter values.
+                        A list value is only accepted for po-multiselect and thf-lookup fields.
+        :type filters: list
+        :return: None
+        :rtype: None
+
+        Usage:
+
+        >>> # Calling the method:
+        >>> self._set_browse_filters(filters=[{'name': 'John'}])
+        >>> self._set_browse_filters(filters=[{'Status': ['Started', 'Finished']}])
+        """
+
+        self._close_user_guide(single_check=True)
+
+        self._clear_browse()
+
         self.click_button(self.language.filters)
 
         self.wait_element_timeout('po-page-slide', scrap_type=enum.ScrapType.CSS_SELECTOR, main_container='body',
                                   timeout=10, twebview=True)
+
+        # The guide may show up when the filter panel opens, before the first field is touched.
+        self._close_user_guide(single_check=True)
 
         for filter_dict in filters:
             for field, value in filter_dict.items():
@@ -6739,12 +7313,23 @@ class PouiInternal(Base):
                     self.log_error(f"Field '{field}' is not a lookup. A dict value is only supported for lookup fields.")
                     return
 
+                # A list is only meaningful for the multiselect; the lookup keeps converting it to text as before.
+                if isinstance(value, list) and field_type not in ('po-multiselect', 'thf-lookup'):
+                    self.log_error(f"The type of the value passed is not allowed for field '{field}'.")
+                    return
+
                 if field_type in ('po-input', 'po-datepicker'):
                     self._fill_input(input_element, value, field)
                     self._check_input_error_message(input_element)
 
                 elif field_type == 'po-select':
-                    self.click_select(field, value)
+                    self.click_select(field, value, 1)
+
+                elif field_type == 'po-multiselect':
+                    # The label matched in the panel may come from a partial match, so the real label is used
+                    # to locate the component again.
+                    multiselect_label = input_element.find_parent('po-multiselect').select_one('label.po-label').text.strip()
+                    self.click_multiselect(multiselect_label, value, 1, False)
 
                 elif field_type == 'thf-lookup':
                     self._set_lookup_field(input_element, value, field)
@@ -6790,31 +7375,60 @@ class PouiInternal(Base):
 
         Selects the first row of the grid by clicking on it.
 
+        When the grid is empty (placeholder row with the ``k-grid-norecords`` class showing the
+        "no data found" message of the filter flow or the "no results found" message of the simple
+        search flow, in the configured language), no row is selected: the method logs the
+        information, returns False and does not raise an error. If the placeholder row does not
+        show one of the expected messages, the default row selection is kept.
+
         :param table_number: Grid position when multiple grids exist on screen. - **Default:** 1
         :type table_number: int
         :return: True if the first row was selected successfully, False otherwise.
         :rtype: bool
+
+        Usage:
+
+        >>> # Poui internal usage:
+        >>> self._select_first_grid_row()
         """
         self._po_loading()
         table = self.return_table(selector=self.grid_selectors["grid_containers"], table_number=table_number)
         if not table:
-            logger().debug("_select_first_grid_row: table not found.")
+            logger().debug("Table not found.")
             return False
 
         rows = table.select("tbody > tr")
         if not rows:
-            logger().debug("_select_first_grid_row: no rows found in the grid.")
+            logger().debug("No rows found in the grid.")
             return False
 
         first_row = next(iter(rows))
 
+        # An empty kendo-grid keeps a placeholder row without radio input.
+        if 'k-grid-norecords' in first_row.get('class', []):
+            row_text = ' '.join(first_row.get_text(' ', strip=True).split())
+            # The filter flow and the simple search flow show different empty-state messages.
+            expected_texts = [text for text in (getattr(self.language, 'no_data_found', ''),
+                                                getattr(self.language, 'no_results_found', '')) if text]
+            found_text = next((text for text in expected_texts if text.lower() in row_text.lower()), None)
+
+            if found_text:
+                logger().info(f"No data found message detected in the grid ('{found_text}'), skipping row selection.")
+                return False
+
+            logger().debug(f"Placeholder row text ('{row_text}') does not match the expected messages ({expected_texts}), keeping the default row selection.")
+
         self.toggle_radio(first_row)
 
-    def _close_user_guide(self) -> bool:
+    def _close_user_guide(self, single_check: bool = False) -> bool:
         """
         [Internal]
         
         Closes the POUI user guide popover modal if it is currently displayed on the screen.
+
+        :param single_check: If True, the presence of the popover is checked only once, without waiting
+            for it to appear. If it is present, it is closed with the usual time limit. - **Default:** False
+        :type single_check: bool
         
         :return: True if the modal was successfully closed or was not present, False otherwise.
         :rtype: bool
@@ -6832,7 +7446,12 @@ class PouiInternal(Base):
                                                                            main_container='body', twebview=True,
                                                                            presence=presence)
 
-        success = not wait_element(True, timeout)
+        if single_check:
+            present = bool(self.element_exists(term=term_modal, scrap_type=enum.ScrapType.CSS_SELECTOR,
+                                               main_container='body', check_error=False, twebview=True))
+            success = not present
+        else:
+            success = not wait_element(True, timeout)
 
         log_message = "Closing user guide..." if not success else "User guide not found!"
         logger().info(log_message)
@@ -6924,7 +7543,7 @@ class PouiInternal(Base):
             clickable = remove_tag.select_one('.po-tag-wrapper.po-clickable')
             target = clickable if clickable else remove_tag
             self.poui_click(target)
-            self._po_loading()
+            self._po_loading(timeout_appear=10)
             return
 
         # Scenario 2: individual tags with "x" icon (single filter applied)
@@ -6944,7 +7563,7 @@ class PouiInternal(Base):
             for tag in individual_tags:
                 clickable = tag.select_one('.po-tag-remove')
                 self.poui_click(clickable)
-                self._po_loading()
+                self._po_loading(timeout_appear=10)
         else:
             logger().debug("No active filter tags found; skipping filter removal.")
 
@@ -7606,7 +8225,7 @@ class PouiInternal(Base):
         [Internal]
 
         Searches for a filter field by its label inside the filter panel (po-page-slide).
-        Supported types: 'po-input', 'po-datepicker', 'po-select', 'thf-lookup'.
+        Supported types: 'po-input', 'po-datepicker', 'po-select', 'thf-lookup', 'po-multiselect'.
 
         Some filter panel versions render fields inside a virtualized viewport
         (``div[t-filter-viewport-row]``), where only rows scrolled into view have
@@ -7675,10 +8294,18 @@ class PouiInternal(Base):
         :type field_label_normalized: str
         :param exact: If True, requires an exact label match. If False, matches by "contains".
         :type exact: bool
-        :return: Tuple (component_type: str, element: Tag) or None if not found.
+        :return: Tuple (component_type: str, element: Tag) or None if not found. For 'po-multiselect' the
+                 element is its clickable field (``div.po-multiselect-input``); for the other types it is
+                 the first input/select of the component.
         :rtype: tuple or None
+
+        Usage:
+
+        >>> # Calling the method:
+        >>> self._find_filter_field_in_soup(container, 'filial', True)
         """
-        supported_components = ['po-input', 'po-datepicker', 'po-select', 'thf-lookup']
+        # po-multiselect goes last so the priority of the other types stays the same.
+        supported_components = ['po-input', 'po-datepicker', 'po-select', 'thf-lookup', 'po-multiselect']
 
         for component_type in supported_components:
             for component in container.select(component_type):
@@ -7690,7 +8317,11 @@ class PouiInternal(Base):
                 match = (label_text == field_label_normalized) if exact else (field_label_normalized in label_text)
 
                 if match:
-                    input_el = component.select_one('input, select')
+                    if component_type == 'po-multiselect':
+                        # The first input of a multiselect is its hidden search box, not the field itself.
+                        input_el = component.select_one('div.po-multiselect-input')
+                    else:
+                        input_el = component.select_one('input, select')
                     if input_el:
                         return component_type, input_el
 
@@ -8004,6 +8635,7 @@ class PouiInternal(Base):
         elif term:
             search_text = self.longest_word(term)
             logger().info("Filters not provided for SearchBrowse, performing simple search with the longest word in the term: " + search_text)
+            self._close_user_guide(single_check=True)
             self._simple_search_thf_browse(search_text)
             self._select_first_grid_row()
             return
@@ -8110,7 +8742,7 @@ class PouiInternal(Base):
                 self.click(selenium_input())
                 selenium_input().clear()
                 self.send_keys(selenium_input(), Keys.ENTER)
-                self._po_loading()
+                self._po_loading(timeout_appear=10)
 
                 current_value = self.get_web_value(selenium_input())
                 if not current_value or not current_value.strip():
@@ -8233,3 +8865,314 @@ class PouiInternal(Base):
         logger().debug(f"Radio input found.")
 
         return radios[position]
+
+    def _toaster_normalize(self, text):
+        """
+        [Internal]
+
+        Normalizes a text for comparison: removes every white space and lowers the case.
+
+        :param text: Text to be normalized. None is handled as an empty text.
+        :type text: str
+        :return: The text without white spaces and in lower case.
+        :rtype: str
+        """
+        return re.sub(r'\s+', '', text or '').lower()
+
+    def _toaster_text_matches(self, expected, found, contains=False):
+        """
+        [Internal]
+
+        Compares the expected and the found toaster texts, ignoring case and white spaces.
+
+        :param expected: Text expected.
+        :type expected: str
+        :param found: Text found in the toaster.
+        :type found: str
+        :param contains: If True, the found text only needs to contain the expected text. - **Default:** False
+        :type contains: bool
+        :return: True if the texts match.
+        :rtype: bool
+        """
+        expected = self._toaster_normalize(expected)
+        found = self._toaster_normalize(found)
+
+        return expected in found if contains else expected == found
+
+    def _toaster_log_text(self, text, limit=30):
+        """
+        [Internal]
+
+        Prepares a toaster text to be shown in an error message: collapses white spaces and
+        cuts the text at the limit, adding '...' only when something was cut.
+
+        :param text: Text to be shown.
+        :type text: str
+        :param limit: Maximum number of characters kept before the '...'. - **Default:** 30
+        :type limit: int
+        :return: The text ready for the log.
+        :rtype: str
+        """
+        text = ' '.join((text or '').split())
+
+        return f"{text[:limit]}..." if len(text) > limit else text
+
+    def _get_visible_toasters(self):
+        """
+        [Internal]
+
+        Scrapes the page and returns the visible po-toaster elements, in DOM order.
+
+        :return: The visible toasters (div.po-toaster).
+        :rtype: list of bs4.element.Tag
+        """
+        # Searched in the whole body: the toaster is a global notification, not tied to the current container.
+        return self.web_scrap(term='div.po-toaster', scrap_type=enum.ScrapType.CSS_SELECTOR,
+                              main_container='body', check_error=False, check_help=False, twebview=True)
+
+    def _is_expected_toaster(self, toaster, message, support_message, contains):
+        """
+        [Internal]
+
+        Checks if a po-toaster matches the informed texts. An empty text is not checked.
+
+        :param toaster: The toaster element (div.po-toaster).
+        :type toaster: bs4.element.Tag
+        :param message: Message expected. If empty, the message is not checked.
+        :type message: str
+        :param support_message: Support message expected. If empty, the support message is not checked.
+        :type support_message: str
+        :param contains: If True, the found text only needs to contain the expected text.
+        :type contains: bool
+        :return: True if every informed text matches.
+        :rtype: bool
+        """
+        if message and not self._toaster_text_matches(message, self._get_toaster_message(toaster), contains):
+            return False
+
+        if support_message and not self._toaster_text_matches(support_message, self._get_toaster_support_message(toaster), contains):
+            return False
+
+        return True
+
+    def _wait_toaster(self, message, support_message, contains):
+        """
+        [Internal]
+
+        Waits, up to the config time_out, until a visible po-toaster matches the informed texts, in any
+        position. Toasters with other texts are ignored while it waits. If none matches, logs the error.
+
+        :param message: Message expected. If empty, the message is not checked.
+        :type message: str
+        :param support_message: Support message expected. If empty, the support message is not checked.
+        :type support_message: str
+        :param contains: If True, the found text only needs to contain the expected text.
+        :type contains: bool
+        :return: The first toaster, in DOM order, that matches the texts.
+        :rtype: bs4.element.Tag
+        """
+        toaster = None
+        toasters = []
+        endtime = time.time() + self.config.time_out
+
+        while time.time() < endtime and not toaster:
+            # The page is scraped again at each turn, so no reference to a previous element is kept.
+            # A toaster with other texts does not stop the wait: the expected one may still appear.
+            toasters = self._get_visible_toasters() or []
+            toaster = next(iter(filter(lambda x: self._is_expected_toaster(x, message, support_message, contains), toasters)), None)
+
+            if not toaster:
+                time.sleep(0.5)
+
+        if not toaster:
+            self._log_toaster_mismatch(message, support_message, contains, toasters)
+
+        return toaster
+
+    def _log_toaster_mismatch(self, message, support_message, contains, toasters):
+        """
+        [Internal]
+
+        Logs the error for the end of the wait, when no toaster matched the informed texts. The error is
+        chosen from the toasters of the last scrape: none on screen, message differs or support message differs.
+
+        :param message: Message expected. If empty, only the support message was informed.
+        :type message: str
+        :param support_message: Support message expected.
+        :type support_message: str
+        :param contains: If True, the found text only needed to contain the expected text.
+        :type contains: bool
+        :param toasters: The visible toasters of the last scrape.
+        :type toasters: list of bs4.element.Tag
+        """
+        if not toasters:
+            self.log_error(f"Toaster not found: '{self._toaster_log_text(message or support_message)}'")
+
+        elif message:
+            same_message = next(iter(filter(lambda x: self._toaster_text_matches(message, self._get_toaster_message(x), contains), toasters)), None)
+
+            if same_message:
+                # The message is on screen, so what differs is the support message.
+                found = self._get_toaster_support_message(same_message)
+                self.log_error(f"Toaster support message doesn't match. Expected: '{self._toaster_log_text(support_message)}'. "
+                               f"Found: '{self._toaster_log_text(found)}'")
+            else:
+                found = self._get_toaster_message(toasters[0])
+                self.log_error(f"Toaster message doesn't match. Expected: '{self._toaster_log_text(message)}'. "
+                               f"Found: '{self._toaster_log_text(found)}'")
+
+        else:
+            found = self._get_toaster_support_message(toasters[0])
+            self.log_error(f"Toaster support message doesn't match. Expected: '{self._toaster_log_text(support_message)}'. "
+                           f"Found: '{self._toaster_log_text(found)}'")
+
+    def _get_toaster_message(self, toaster):
+        """
+        [Internal]
+
+        Gets the main message of a po-toaster, without the support message.
+
+        :param toaster: The toaster element (div.po-toaster).
+        :type toaster: bs4.element.Tag
+        :return: The message text, or an empty text if the toaster has no message.
+        :rtype: str
+        """
+        message_div = toaster.select_one('.po-toaster-message')
+
+        if not message_div:
+            return ''
+
+        # Direct text only: the support message is a child div, so message_div.text would mix both.
+        return ' '.join(message_div.find_all(string=True, recursive=False))
+
+    def _get_toaster_support_message(self, toaster):
+        """
+        [Internal]
+
+        Gets the support message of a po-toaster.
+
+        :param toaster: The toaster element (div.po-toaster).
+        :type toaster: bs4.element.Tag
+        :return: The support message text, or an empty text if the toaster has no support message.
+        :rtype: str
+        """
+        support = toaster.select_one('.po-toaster-support-message')
+
+        return support.get_text() if support else ''
+
+    def _click_toaster_action(self, toaster):
+        """
+        [Internal]
+
+        Clicks on the action button of a po-toaster, whatever its text. Retries until the click is
+        completed or the config time_out is reached. After a completed click it does not click again.
+
+        :param toaster: The toaster element (div.po-toaster).
+        :type toaster: bs4.element.Tag
+        """
+        action_button = toaster.select_one('.po-toaster-action button')
+
+        if not action_button:
+            self.log_error("Toaster action button not found")
+
+        clicked = False
+        endtime = time.time() + self.config.time_out
+
+        while time.time() < endtime and not clicked:
+            element = self.soup_to_selenium(action_button, twebview=True)
+            clicked = bool(element) and self.click(element, click_type=enum.ClickType.SELENIUM)
+
+            if not clicked:
+                time.sleep(0.5)
+
+        if not clicked:
+            self.log_error("Couldn't click on toaster action button")
+
+    def _close_toaster(self, toaster):
+        """
+        [Internal]
+
+        Clicks on the close button of a po-toaster until that toaster is no longer visible,
+        up to the config time_out. Only the toaster that was checked is closed: its message and
+        support message are read from the toaster itself and kept to recognize it on each turn.
+
+        :param toaster: The toaster element (div.po-toaster) that was checked.
+        :type toaster: bs4.element.Tag
+        """
+        if not toaster.select_one('.po-toaster-close button'):
+            self.log_error("Toaster close button not found")
+
+        toaster_xpath = xpath_soup(toaster)
+        message = self._get_toaster_message(toaster)
+        support = self._get_toaster_support_message(toaster)
+        # Both texts are kept, even the one the caller did not inform, to tell this toaster from another one.
+        expected = (self._toaster_normalize(message), self._toaster_normalize(support))
+        closed = False
+        endtime = time.time() + self.config.time_out
+
+        while time.time() < endtime and not closed:
+            # The page is scraped again at each turn, so a re-render does not leave a stale reference.
+            current = next(iter(filter(lambda x: xpath_soup(x) == toaster_xpath, self._get_visible_toasters() or [])), None)
+
+            if not current or (self._toaster_normalize(self._get_toaster_message(current)),
+                               self._toaster_normalize(self._get_toaster_support_message(current))) != expected:
+                # Gone or hidden: what is on screen is what counts. Other texts at the same
+                # XPath mean another toaster took the place of the closed one, so it is never clicked.
+                closed = True
+            else:
+                close_button = current.select_one('.po-toaster-close button')
+                element = self.soup_to_selenium(close_button, twebview=True) if close_button else None
+
+                if element:
+                    self.click(element, click_type=enum.ClickType.SELENIUM)
+                    time.sleep(0.5)
+                else:
+                    # The close button no longer exists, so there is nothing left to click.
+                    closed = True
+
+        if not closed:
+            self.log_error(f"Couldn't close the toaster message: '{self._toaster_log_text(message or support)}'")
+        else:
+            logger().info("Toaster closed.")
+
+    def check_toaster(self, message: str = '', support_message: str = '', contains: bool = False,
+                      click_action: bool = False, click_close: bool = False):
+        """
+        [Internal]
+
+        Waits for a visible po-toaster whose informed texts match, wherever it is on the screen, and
+        optionally clicks on its action button or closes it. At least one of message and support_message
+        must be informed; the one left empty is not checked.
+
+        :param message: Toaster message expected. If empty, it is not checked. - **Default:** ''
+        :type message: str
+        :param support_message: Toaster support message expected. If empty, it is not checked. - **Default:** ''
+        :type support_message: str
+        :param contains: If True, the found text only needs to contain the expected text. - **Default:** False
+        :type contains: bool
+        :param click_action: Clicks on the toaster action button. - **Default:** False
+        :type click_action: bool
+        :param click_close: Clicks on the toaster close button until the toaster disappears. - **Default:** False
+        :type click_close: bool
+        """
+        if message:
+            logger().info(f"Checking toaster message '{message}'...")
+        else:
+            logger().info(f"Checking toaster support message '{support_message}'...")
+
+        # Validations come before any wait or click.
+        if not message and not support_message:
+            self.log_error("message or support_message is required")
+
+        if click_action and click_close:
+            self.log_error("click_action and click_close can't be used together")
+
+        toaster = self._wait_toaster(message, support_message, contains)
+
+        logger().info("Toaster checked!")
+
+        # Clicks only after the expected toaster was found.
+        if click_action:
+            self._click_toaster_action(toaster)
+        elif click_close:
+            self._close_toaster(toaster)

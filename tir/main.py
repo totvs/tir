@@ -72,6 +72,7 @@ class Webapp():
 
         subscribe('webapp.close_warning_screen', self.__webapp.close_warning_screen)
         subscribe('webapp.close_coin_screen', self.__webapp.close_coin_screen)
+        subscribe('webapp.close_news_screen', self.__webapp.close_news_screen)
 
     def AddParameter(self, parameter, branch, portuguese_value="", english_value="", spanish_value=""):
         """
@@ -610,7 +611,7 @@ class Webapp():
         :type identifier: str
         :param index: Whether the key is an index or not. - **Default:** False
         :type index: bool
-        :param column: The search column to be chosen on the search dropdown. - **Default:** None
+        :param column: The search column to be chosen on the search dropdown. Case and spaces are ignored, and the "*" of the column header can be omitted. - **Default:** None
         :type column: str
         :param filters: List of dictionaries to apply browse filters before searching.
          Each dictionary key must be the field label and its value must be the filter value.
@@ -1803,6 +1804,9 @@ class Poui():
         :param position: Position which element is located. - **Default:** 1
         :type position: int
 
+        When the field found by the label is a **po-select**, the method delegates to
+        :meth:`ClickSelect`, choosing the option by its text.
+
         Usage:
 
         >>> # Call the method:
@@ -1841,17 +1845,61 @@ class Poui():
         Clicks on the Select of POUI component.
         https://po-ui.io/documentation/po-select
 
+        The option is chosen by the text of the value: first an option with the equal text (case and spaces at
+        the edges are ignored), then, if there is none, the first option that starts with the value. Only enabled
+        options are considered. If several options match at the same level, the first one is used and a warning is
+        logged. If no option matches, an error (log_error) is raised. A piece from the middle of the option text
+        does not match.
+
         :param field: Select text title that you want to click.
+        :type field: str
         :param value: Value that you want to select in Select.
+        :type value: str
         :param position: Position which element is located. - **Default:** 1
+        :type position: int
+
+        :return: None
+        :rtype: None
 
         Usage:
 
         >>> # Call the method:
         >>> oHelper.ClickSelect('Espécie', 'Compra')
-        :return:
+        >>> # The option 'D MG 01 -Filial BELO HOR' is selected by the start of its text:
+        >>> oHelper.ClickSelect('Filial', 'D MG 01')
         """
         self.__poui.click_select(field, value, position)
+
+    def ClickMultiSelect(self, field='', value='', position=1, select_all=False):
+        """
+        Selects options of a POUI Multiselect component, keeping only the requested options marked.
+        https://po-ui.io/documentation/po-multiselect
+
+        Options are matched by visible text: equal text first, then text that starts with the value
+        (case and edge spaces are ignored). Previous selections of the field are removed before the
+        first value. Texts passed to this method (field label, values and the "Select all" text) must
+        be in the screen language: the method does not translate them.
+
+        :param field: Visible label of the multiselect.
+        :type field: str
+        :param value: Option text, or list of option texts, to keep selected. A text equal to the
+                      "Select all" item selects every option. Inside a list that text is a regular value. - **Default:** ''
+        :type value: str or list[str]
+        :param position: Position of the multiselect when more than one has the same label. - **Default:** 1
+        :type position: int
+        :param select_all: Selects every option. Cannot be used together with value. - **Default:** False
+        :type select_all: bool
+        :return: None
+        :rtype: None
+
+        Usage:
+
+        >>> # Call the method:
+        >>> oHelper.ClickMultiSelect('Filial', 'D MG 01')
+        >>> oHelper.ClickMultiSelect('Filial', ['D MG 01', 'D MG 02'])
+        >>> oHelper.ClickMultiSelect('Filial', select_all=True)
+        """
+        self.__poui.click_multiselect(field, value, position, select_all)
 
     def ClickButton(self, button='', position=1):
         """
@@ -2468,21 +2516,46 @@ class Poui():
         ... ]
         >>> oHelper.FilterBrowse(filters)
 
+        >>> # po-multiselect field with a single value (text)
+        >>> oHelper.FilterBrowse([{'Status': 'Em andamento'}])
+
+        >>> # po-multiselect field with one or more values (list): only the requested options stay marked
+        >>> oHelper.FilterBrowse([{'Status': ['Nao iniciado', 'Em andamento']}])
+
+        >>> # po-multiselect field with all options marked: pass the Select all item text (text only, not in a list)
+        >>> oHelper.FilterBrowse([{'Status': 'Selecionar todos'}])
+
         A dict value is only supported for lookup fields. For any other field type, an error (log_error) is raised.
+
+        A list value is only supported for po-multiselect fields. For po-input, po-datepicker and po-select fields
+        an error (log_error) is raised. A thf-lookup field keeps its current behavior with a list.
+
+        For po-select and po-multiselect fields the option is chosen by the equal text first and, if there is none,
+        by the text that starts with the value. The texts passed (field label, values and the Select all text) must
+        be in the language of the screen.
+
+        This method does not change the filter Operator. The field type depends on the Operator shown next to it
+        (e.g. a field is a po-multiselect with 'Iguais a' and a po-select with 'Igual'), so the field is filled as
+        it appears in the panel.
         """
         self.config._flag_is_new_browse = True
         self.__poui._set_browse_filters(filters)
 
     def RemoveBrowseFilters(self):
         """
-        Removes all active filters from the THF Browse (kendo-grid) component.
+        Cleans the THF Browse: deselects the table rows, removes all active filters
+        (kendo-grid) and clears the Browse search input.
+
+        If no po-table/kendo-grid is found on the screen (e.g. a classic Webapp
+        Browse), a warning is logged and the method returns, without failing the
+        test case.
 
         Usage:
 
         >>> # Call the method:
         >>> oHelper.RemoveBrowseFilters()
         """
-        self.__poui._remove_filters_from_browse()
+        self.__poui._clear_browse(require_grid=False)
 
     def ClickLookUpThf(self, label: str, search_value: Union[str, Dict[str, str]], search_column: str = '', position: int = 1) -> None:
         """
@@ -2578,3 +2651,46 @@ class Poui():
         >>> oHelper.ClickRadio("Tipo", position=2)
         """
         self.__poui.click_radio(label=label, active=active, position=position)
+
+    def CheckToaster(self, message: str = '', support_message: str = '', contains: bool = False,
+                     click_action: bool = False, click_close: bool = False):
+        """
+        Checks a POUI Toaster by its message and/or support message and, optionally, clicks its action
+        button or closes it.
+        https://po-ui.io/documentation/po-toaster
+
+        Waits (up to the time_out of the config) for a visible toaster whose texts match the informed ones,
+        anywhere on the screen. Toasters with other texts are ignored while it waits. The texts are
+        compared ignoring upper/lower case and white spaces. At least one of message and support_message
+        must be informed; the one left empty is not checked. If no toaster matches until the time_out, the
+        test fails showing the expected and the found text (limited to 30 characters each), or saying that
+        the toaster was not found when there is no toaster on the screen.
+
+        :param message: Toaster message (main text) expected. - **Default:** ''
+        :type message: str
+        :param support_message: Toaster support message expected. - **Default:** ''
+        :type support_message: str
+        :param contains: If False, the texts must be equal. If True, the found text must contain the expected text. - **Default:** False
+        :type contains: bool
+        :param click_action: Clicks on the toaster action button, whatever its text. - **Default:** False
+        :type click_action: bool
+        :param click_close: Clicks on the toaster close button until the toaster disappears. - **Default:** False
+        :type click_close: bool
+
+        Usage:
+
+        >>> # Checks the message of the toaster:
+        >>> oHelper.CheckToaster(message="Record saved")
+        >>> # Checks the message and the support message:
+        >>> oHelper.CheckToaster(message="Error", support_message="Check the Code field")
+        >>> # Checks only the support message:
+        >>> oHelper.CheckToaster(support_message="Check the Code field")
+        >>> # Checks only part of the message:
+        >>> oHelper.CheckToaster(message="saved", contains=True)
+        >>> # Checks the toaster and clicks on its action button:
+        >>> oHelper.CheckToaster(message="Record deleted", click_action=True)
+        >>> # Checks and closes the toaster:
+        >>> oHelper.CheckToaster(message="Record saved", click_close=True)
+        """
+        self.__poui.check_toaster(message=message, support_message=support_message, contains=contains,
+                                  click_action=click_action, click_close=click_close)
