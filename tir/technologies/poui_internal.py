@@ -3268,7 +3268,7 @@ class PouiInternal(Base):
         if text_view_filtered and len(text_view_filtered)-1 >= position:
             return [text_view_filtered[position]]
 
-        elements = list(map(lambda x: self.find_first_div_parent(x), container.find_all(text=re.compile(f"^{re.escape(label_text)}" + r"([\s\?:\*\.]+)?"))))
+        elements = list(map(lambda x: self.find_first_div_parent(x), container.find_all(text=re.compile(f"^{re.escape(label_text)}" + r"([\s\?:\*\.]+)?", re.IGNORECASE))))
         return list(filter(lambda x: self.element_is_displayed(x), elements)) if len(elements) > 1 else elements
 
     def filter_is_displayed(self, elements):
@@ -4253,6 +4253,7 @@ class PouiInternal(Base):
 
         main_element = None
         trated_field = field.strip()
+        value = str(value).strip()
         select_bs = []
         success = False
 
@@ -4338,7 +4339,7 @@ class PouiInternal(Base):
             self.log_error(error_message)
             return
 
-        values = [str(item) for item in value] if isinstance(value, list) else [str(value)]
+        values = [str(item).strip() for item in value] if isinstance(value, list) else [str(value).strip()]
         logger().info(f"Clicking on Multiselect: {field}. Values: {values}. Select all: {select_all}")
 
         if not self._set_multiselect_list_visibility(field, position, opened=True):
